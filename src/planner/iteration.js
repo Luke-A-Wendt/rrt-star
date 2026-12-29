@@ -68,7 +68,7 @@ export function growPair(state, samples) {
   } else {
     stepTree(state, attempts(state, samples, dragging), forwardBudget, reverse);
   }
-  if (dragging && state.drag.index === 1) {
+  if (dragging && state.drag.index === (state.goalIndex ?? 1)) {
     pruneToCapacity(reverse, reverseBudget, state);
   } else {
     stepTree(reverse, attempts(reverse, samples, dragging), reverseBudget, state);

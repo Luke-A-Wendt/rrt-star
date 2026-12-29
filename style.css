@@ -1,7 +1,6 @@
 :root {
   --ink: #181818;
   --blue: #087dd9;
-  --orange: #ff8b29;
   --surface-black: #0a0a0a;
   --mono: Plex,ui-monospace,monospace;
   --edge: clamp(8px,1.25vmin,15px);
@@ -609,7 +608,7 @@ canvas {
 
 .settings-body #constraint-warning {
   color: var(--ink);
-  border-inline-start: 3px solid var(--orange);
+  border-inline-start: 3px solid var(--ink);
   padding-inline-start: 9px;
   font-weight: 750;
 }
@@ -646,6 +645,8 @@ canvas {
   min-width: 0;
   height: 34px;
 }
+
+.switches label:only-child { grid-column: 1/-1; }
 
 .switches label {
   display: flex;

@@ -9,6 +9,27 @@ import { plateCorners } from './wallShape.js';
 const MIN_DETOUR = 1.7; // grid distance relative to straight-line distance
 const BASE_TURNS = 4; // one additional turn for every doubling in size
 
+function enoughDetour(board, a, b, hops) {
+  const direct = Math.hypot(a.x - b.x, a.y - b.y);
+  return hops >= Math.max(7, 3 * board.scale, MIN_DETOUR * direct / WALL_GRID);
+}
+
+// When many destinations share the same neighbors, run the grid search
+// once per fixed endpoint. Leave the full visibility check to finalists.
+export function detourFilter(board, grid, world, endpoints) {
+  const cell = p => clearCellAt(grid, p.x, p.y, world, grid.samples ?? board.samples);
+  const fields = [];
+  for (const endpoint of endpoints) {
+    const id = cell(endpoint);
+    if (id < 0) return () => false;
+    fields.push({endpoint, hops: distances(grid.links, id)});
+  }
+  return candidate => {
+    const id = cell(candidate);
+    return id >= 0 && fields.every(({endpoint, hops}) => enoughDetour(board, endpoint, candidate, hops[id]));
+  };
+}
+
 // Restrict candidates to a connected Dijkstra corridor so a large maze
 // doesn't need an all-pairs graph over tens of thousands of corners.
 // Include the centres at its bends and the exposed corners of adjoining
@@ -19,8 +40,7 @@ function vertices(board, grid, world, poses) {
   if (start < 0 || goal < 0) return null;
   const dist = distances(links, goal);
   // Prefer endpoints separated by a real detour through the maze.
-  const direct = Math.hypot(poses[1].x - poses[0].x, poses[1].y - poses[0].y);
-  if (dist[start] < Math.max(7, 3 * board.scale, MIN_DETOUR * direct / WALL_GRID)) return null;
+  if (!enoughDetour(board, poses[0], poses[1], dist[start])) return null;
   const points = poses.map(p => [p.x, p.y]);
   const corridor = new Uint8Array(links.length);
   let k = start;
@@ -34,6 +54,7 @@ function vertices(board, grid, world, poses) {
   }
   corridor[goal] = 1;
   points.push(samples[goal]);
+  const guideEnd = points.length;
   const seen = new Set();
   function corners([x, y, w, h, shape]) {
     // Propose vertices just beyond the actual end caps of tilted plates.
@@ -68,18 +89,43 @@ function vertices(board, grid, world, poses) {
   for (const rect of grid.extras ?? []) {
     corners(rect);
   }
-  return points;
+  return { points, guideEnd };
+}
+
+// The guide vertices precede the wall corners. Once BFS has ruled out
+// shortcuts, a visible polyline along these bends is a sufficient witness.
+// Check the actual segments, including both off-centre endpoint approaches.
+function checkedGuide(points, guideEnd, world) {
+  const path = [points[0], ...points.slice(2, guideEnd), points[1]];
+  for (let i = 1; i < path.length; i++) {
+    if (!clearSegment(world, ...path[i - 1], ...path[i])) return null;
+  }
+  return path;
 }
 
 // Traverse the visibility graph lazily in order of fewest straight legs.
 // Reject pairs with a shortcut through the sampled corners.
-export function visibilityPath(board, grid, world, poses) {
-  const points = vertices(board, grid, world, poses);
-  if (!points) return null;
+export function visibilityPath(board, grid, world, poses, { witnessOnly = false } = {}) {
+  const graph = vertices(board, grid, world, poses);
+  if (!graph) return null;
+  const { points, guideEnd } = graph;
+  const minTurns = BASE_TURNS + Math.log2(board.scale);
   const from = new Int32Array(points.length).fill(-1);
   const queue = [0];
   from[0] = 0;
-  for (const i of queue) {
+  let depth = 0, layerEnd = 1;
+  for (let q = 0; q < queue.length; q++) {
+    if (q === layerEnd) {
+      layerEnd = queue.length;
+      depth++;
+      // Every possible path with fewer than minTurns bends has already
+      // been tested. Keep searching if a custom wall spoils the guide.
+      if (witnessOnly && depth === minTurns) {
+        const path = checkedGuide(points, guideEnd, world);
+        if (path) return path;
+      }
+    }
+    const i = queue[q];
     const [x, y] = points[i];
     for (let j = 1; j < points.length; j++) {
       if (from[j] !== -1 || !clearSegment(world, x, y, points[j][0], points[j][1])) continue;
@@ -90,7 +136,7 @@ export function visibilityPath(board, grid, world, poses) {
           path.push(points[k]);
         }
         path.push(points[0]);
-        return path.length - 2 >= BASE_TURNS + Math.log2(board.scale) ? path.reverse() : null;
+        return path.length - 2 >= minTurns ? path.reverse() : null;
       }
       queue.push(j);
     }

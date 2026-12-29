@@ -1,7 +1,7 @@
 // Create each prospective round off-screen. Install it only after validation.
 
 import { clearCellAt } from './guideCells.js';
-import { LIMITS } from './settings.js';
+import { COURSE, LIMITS } from './settings.js';
 import { steering } from './steering.js';
 import { visibilityPath } from './visibilityGraph.js';
 import { frameFor, gridFor, padded, randomWalls } from './wallGrid.js';
@@ -11,6 +11,9 @@ const SMALL_LAYOUT_ATTEMPTS = 24; // fewer ways to change a compact maze while k
 const POSE_ATTEMPTS = 16;
 const SAMPLES_PER_POSE = 256;
 const CELL_CENTER_SAMPLES = 192;
+const MARKER_SPACING = 3.25; // at base scale, enough space for opposing arrowheads
+const MARKER_INSET = 1.25;
+const APPROACH = 1.7; // metres, independent of map scale
 const SEPARATIONS = [9, 9, 9, 6, 6, 4, 3, 2];
 
 // Use exactly the same open doorways as Dijkstra, including obstructions
@@ -58,22 +61,34 @@ function placement(board, walls, clearance) {
     board,
     walls,
     world,
+    grid,
     samples,
     region
   };
 }
 
-export function randomPoses(board, walls = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance) {
+// Two short segments keep the clearance test within the spatial index.
+// An intermediate marker needs both an arrival and a departure at the
+// very same heading, even if the next leg will ultimately use reverse.
+function clearApproach(world, p, sign) {
+  const angle = p.h * Math.PI / 180;
+  const dx = sign * APPROACH * Math.cos(angle), dy = sign * APPROACH * Math.sin(angle);
+  const x = p.x + dx / 2, y = p.y + dy / 2;
+  return steering.clear(world, p.x, p.y, x, y, .1) &&
+         steering.clear(world, x, y, p.x + dx, p.y + dy, .1);
+}
+
+function poseSampler(layout, previous, random, count) {
+  const { board, world, samples, region } = layout;
   const { width, height, scale } = board;
-  const { world, samples, region } = placement(board, walls, clearance);
-  // Reserve space for the visible marker. Steering clearances and
-  // approach distances stay in metres regardless of camera zoom.
-  const margin = Math.max(LIMITS.border * scale, world.limits.min);
+  const inset = count > 2 ? MARKER_INSET : LIMITS.border;
+  const margin = Math.max(inset * scale, world.limits.min);
   const round = n => Math.round(n * 100) / 100;
   const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  function sample(start, gap) {
-    const old = previous[start ? 1 : 0];
-    const length = start ? -1.7 : 1.7;
+  return function* candidates(poses, gap) {
+    const index = poses.length;
+    const old = previous[index];
+    const start = poses.at(-1);
     const startRegion = start && region(start);
     for (let i = 0; i < SAMPLES_PER_POSE; i++) {
       // Favor cell interiors for a clean turn in any direction. Also
@@ -83,47 +98,100 @@ export function randomPoses(board, walls = board.walls, previous = board.poses, 
       const y = round(center ? center[1] + (random() - 0.5) * 0.9 : margin + random() * (height - 2 * margin));
       if (x < margin || x > width - margin || y < margin || y > height - margin) continue;
       const h = Math.floor(random() * 360);
-      const p = {
-        x,
-        y,
-        h
-      };
-      const id = region(p);
-      if (id <= 0 || h === old.h || distance(p, old) < 1.5 * scale) continue;
-      if (start && (startRegion !== id || distance(p, start) < gap * scale)) continue;
+      const p = { x, y, h };
+      if (old && (h === old.h || distance(p, old) < 1.5 * scale)) continue;
+      if (start && distance(p, start) < gap * scale) continue;
+      if (count > 2 && poses.some(other => distance(p, other) < MARKER_SPACING * scale)) continue;
       if (!steering.free(world, x, y, 0.5)) continue;
-      const angle = h * Math.PI / 180;
-      if (steering.clear(world, x, y, x + length * Math.cos(angle), y + length * Math.sin(angle), 0.1)) return p;
+      const id = region(p);
+      if (id <= 0 || start && id !== startRegion) continue;
+      if (index > 0 && !clearApproach(world, p, -1)) continue;
+      if (index < count - 1 && !clearApproach(world, p, 1)) continue;
+      yield p;
     }
-    return null;
+  };
+}
+
+// The departure and reached goals form the prefix. Leave enough space for
+// the fallback destinations so an alternative never overlaps a later pose.
+export function* goalCandidates(board, walls, poses, index, random, clearance) {
+  const sample = poseSampler(placement(board, walls, clearance), [], random, poses.length);
+  const future = poses.slice(index + 1);
+  for (const p of sample(poses.slice(0, index), MARKER_SPACING)) {
+    if (future.every(q => Math.hypot(p.x - q.x, p.y - q.y) >= MARKER_SPACING * board.scale)) yield p;
   }
+}
+
+export function randomPoses(board, walls = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance) {
+  const sample = poseSampler(placement(board, walls, clearance), previous, random, 2);
   for (const gap of SEPARATIONS) {
-    const start = sample(null);
-    const goal = start && sample(start, gap);
+    const [start] = sample([], gap);
+    if (!start) continue;
+    const [goal] = sample([start], gap);
     if (goal) return [start, goal];
   }
   return null;
 }
 
-// Build and validate a complete round before touching the active editor
-// or solver. Try other poses on the same walls before carving again.
-export function randomCourse(board, current = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance) {
+// Retain each validated prefix while sampling its next destination. A
+// dead end only costs one leg. Bound backtracking on obstructed layouts.
+function waypointCourse(layout, previous, random, count) {
+  const { board, world, grid, walls } = layout;
+  const sample = poseSampler(layout, previous, random, count);
+  const poses = [], paths = [];
+  let retries = 0;
+  for (let attempt = 0; attempt < 4 * POSE_ATTEMPTS * count; attempt++) {
+    const gap = SEPARATIONS[Math.min(retries, SEPARATIONS.length - 1)];
+    const [next] = sample(poses, gap);
+    if (!poses.length) {
+      if (!next) return null;
+      poses.push(next);
+      continue;
+    }
+    const path = next && visibilityPath(board, grid, world, [poses.at(-1), next], { witnessOnly: true });
+    if (path) {
+      poses.push(next);
+      paths.push(path);
+      if (poses.length === count) return { walls, poses, path: paths[0], paths };
+      retries = 0;
+    } else if (++retries === POSE_ATTEMPTS) {
+      poses.pop();
+      paths.pop();
+      retries = 0;
+    }
+  }
+  return null;
+}
+
+function validCount(count) {
+  const goals = count - 1;
+  return Number.isInteger(count) && goals >= COURSE.minGoals && goals <= COURSE.maxGoals;
+}
+
+// A caller may request new endpoints on existing walls. Each leg must
+// pass the same grid detour and collision-aware visibility tests.
+export function courseOnWalls(board, walls = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance, count = 2) {
+  if (!validCount(count)) return null;
+  const layout = placement(board, walls, clearance);
+  if (count > 2) return waypointCourse(layout, previous, random, count);
+  // Preserve the original two-pose sampling sequence for seeded replays.
+  for (let i = 0; i < POSE_ATTEMPTS; i++) {
+    const poses = randomPoses(board, walls, previous, random, clearance);
+    if (!poses) break;
+    const path = visibilityPath(board, layout.grid, layout.world, poses, { witnessOnly: true });
+    if (path) return { walls, poses, path, paths: [path] };
+  }
+  return null;
+}
+
+export function randomCourse(board, current = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance, count = 2) {
+  if (!validCount(count)) return null;
   const attempts = board.scale === 1 ? SMALL_LAYOUT_ATTEMPTS : LAYOUT_ATTEMPTS;
   for (let attempt = 0; attempt < attempts; attempt++) {
     const walls = randomWalls(board, current, random, clearance);
     if (!walls) continue;
-    const grid = gridFor(board, walls, clearance);
-    const { world } = placement(board, walls, clearance);
-    for (let i = 0; i < POSE_ATTEMPTS; i++) {
-      const poses = randomPoses(board, walls, previous, random, clearance);
-      if (!poses) break;
-      const path = visibilityPath(board, grid, world, poses);
-      if (path) return {
-        walls,
-        poses,
-        path
-      };
-    }
+    const course = courseOnWalls(board, walls, previous, random, clearance, count);
+    if (course) return course;
   }
   return null;
 }

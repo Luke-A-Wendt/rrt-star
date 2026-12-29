@@ -1,8 +1,9 @@
 // Hit-test at the start of a gesture. A drag keeps its original role even
 // if the pointer later crosses another marker or leaves the map.
 
-import { markerGeometry } from '../render/endpoints.js';
+import { waypointGeometry } from '../render/endpoints.js';
 import { INTERACTION, LIMITS, VIEW_HEIGHT, BASE_WIDTH, BASE_HEIGHT } from '../settings.js';
+import { driverPose } from './waypoints.js';
 import { invalidateLinks } from './bridges.js';
 import { cutTree } from './cuts.js';
 import { DEG_TO_RAD, clamp } from './geometry.js';
@@ -13,16 +14,21 @@ function pickGesture(state, pointer, down) {
   const zoom = state.view?.zoom ?? 1;
   let best = INTERACTION.markerRadius / zoom;
   let target;
-  for (const index of [state.selected, 1 - state.selected]) {
-    const pose = state.poses[index];
-    const pivot = markerGeometry(pose, state.ppm, state.poses[1 - index], zoom);
+  // Only the two visible arrows accept drags. All other positions,
+  // including past and upcoming goals, remain available for cuts.
+  const poses = state.waypoints ?? state.poses;
+  const goal = state.goalIndex ?? 1;
+  const order = state.selected === 0 ? [0, goal] : [goal, 0];
+  for (const index of order) {
+    const pose = index === 0 && state.trip ? driverPose(state) : poses[index];
+    const pivot = waypointGeometry(state, index);
     const center = hypot(down.x - pivot.x, down.y - pivot.y);
     const arrow = hypot(down.x - pivot.arrow.x, down.y - pivot.arrow.y);
 
-    // The whole numbered disc stays draggable, including its arrow-side rim.
+    // The centre moves the arrow or goal. Its tip rotates the heading.
     const rotate = !state.fixedHeading && center > pivot.radius && arrow < center;
     const distance = rotate ? arrow : center;
-    if (distance >= best) continue;
+    if (distance >= best || distance > 22 * pivot.size) continue;
     best = distance;
     if (rotate) {
       const angle = atan2(pivot.y - down.y, down.x - pivot.x) / DEG_TO_RAD;
@@ -38,7 +44,8 @@ function pickGesture(state, pointer, down) {
   return {
     gesture: pointer.gesture,
     last: down,
-    ...(target ?? {index: state.selected, ox: 0, oy: 0, cut: !state.options?.drive?.place})
+    origin: down,
+    ...(target ?? {index: order[0], ox: 0, oy: 0, cut: !state.options?.drive?.place})
   };
 }
 
@@ -74,8 +81,16 @@ function cutStroke(state, pointer, drag, first) {
 
 function moveMarker(state, pointer, drag) {
   let changed = false;
-  const pose = state.poses[drag.index];
+  const marker = (state.waypoints ?? state.poses)[drag.index];
+  const driver = drag.index === 0 && Boolean(state.trip);
   state.selected = drag.index;
+  // Grabbing a moving arrow pauses it. Commit a new departure only once
+  // the pointer moves, without snapping a tap back to the original start.
+  if (driver && !drag.moved) {
+    const movement = hypot(pointer.x - drag.origin.x, pointer.y - drag.origin.y);
+    if (movement < 2 / (state.view?.zoom ?? 1)) return false;
+  }
+  const pose = driver ? driverPose(state) : marker;
   if (drag.rotate) {
     const x = pointer.x - drag.pivot.x;
     const y = drag.pivot.y - pointer.y;
@@ -98,6 +113,7 @@ function moveMarker(state, pointer, drag) {
       changed = true;
     }
   }
+  if (driver && changed) Object.assign(marker, pose);
   return changed;
 }
 

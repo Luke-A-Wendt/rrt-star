@@ -1,3 +1,4 @@
+import { hasNextGoal } from '../planner/waypoints.js';
 import { INTERACTION } from '../settings.js';
 
 // Arrival is measured in simulation time, but the pause before the next
@@ -16,7 +17,8 @@ export class CourseLoop {
   advance(now, state, pointerBusy) {
     if (this.controls.newCourse(state)) return true;
     const pendingEdit = state.edit !== this.controls.options().drive.edit;
-    if (this.controls.options().drive.autoCourse === false || !state.trip.arrived || state.invalid || pendingEdit || pointerBusy) {
+    const finished = state.trip.arrived && !hasNextGoal(state);
+    if (!finished || this.controls.options().drive.autoCourse === false || state.invalid || pendingEdit || pointerBusy) {
       this.reset();
       return false;
     }

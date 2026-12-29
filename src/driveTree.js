@@ -5,7 +5,7 @@ import { driveRepair } from './driveRepair.js';
 import { MagicPool } from './magic-pool.js';
 import { expireCuts } from './planner/cuts.js';
 import { advanceTrip } from './planner/driving.js';
-import { applyEdits } from './planner/edits.js';
+import { advanceGoal, applyEdits } from './planner/edits.js';
 import { intersectsCut } from './planner/geometry.js';
 import { growPair } from './planner/iteration.js';
 import { resetPair, resetTrip } from './planner/pair.js';
@@ -93,6 +93,7 @@ function stepPlanner(state, reset = false) {
   const changed = applyEdits(state, reset);
   // Only this frame's executed motion contributes to the distance plots.
   state.drivenSteps = changed ? undefined : advanceTrip(state);
+  advanceGoal(state);
   growPair(state, state.options?.drive?.samples ?? SEARCH.samplesPerFrame);
   driveRepair.solve(state, arrivalCost, intersectsCut, considerRoute);
   seedFromGrid(state);
@@ -103,15 +104,16 @@ export const driveTree = {
   id: 'rrt-star',
   name: 'RRT*',
   tool: 'RRT*',
-  hint: 'Tap or swipe to cut and regrow. Drag 1 (start) or 2 (goal) to move it. Drag an arrow to turn.',
+  hint: 'Tap or swipe to cut and regrow. Drag the driver to restart, or drag the goal to move it. Drag either tip to turn.',
   description: [
-    'The arrow leaves 1 and steers toward 2.',
+    'The orange driver visits one goal at a time. The circled arrow marks the target position and heading.',
     'Blue branches grow from the arrow and the goal.',
-    'Orange walls mark obstacles.',
-    'The bold white trail from 1 to the arrow is solid for forward travel and dashed for reverse.',
+    'White walls mark obstacles.',
+    'An orange dot marks the start of each leg.',
+    'The orange trail behind the arrow is solid for forward travel and dashed for reverse.',
     'Swipe to cut branches.',
     'The arrow waits if no route is clear.',
-    'Each arrival starts a new drive with different grid walls and poses.',
+    'The final arrival starts a new maze when randomization is enabled.',
   ].join(' '),
   // Each tuple gives label, minimum, maximum, increment, initial value and unit.
   knobs: [

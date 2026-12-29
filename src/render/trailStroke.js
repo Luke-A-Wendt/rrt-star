@@ -1,8 +1,8 @@
 // The map and all three charts share a pen. The caller converts logical
 // map widths to its drawing units and saves/restores the canvas state.
-import { blueInk, white, stroke } from './canvas.js';
+import { blueInk, orangeInk, stroke } from './canvas.js';
 
-const MAP_INK = { outline: '#060606e6', rim: '#eaeaea', core: white };
+const MAP_INK = { outline: '#060606e6', rim: '#e97f25', core: orangeInk };
 export const PLOT_INK = { rim: '#3f9fea', core: blueInk };
 const OUTLINE = 16;
 const RIM = 10;

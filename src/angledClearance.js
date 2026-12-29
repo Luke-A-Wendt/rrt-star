@@ -49,7 +49,9 @@ export function paddedWall(rect, clearance) {
   return wall;
 }
 
-function toSegmentSquared(x, y, dx, dy, length2) {
+// Point relative to the segment start, and vector from start to end.
+export function toSegmentSquared(x, y, dx, dy, length2) {
+  if (!length2) return x * x + y * y;
   const t = max(0, min(1, (x * dx + y * dy) / length2));
   const u = x - t * dx, v = y - t * dy;
   return u * u + v * v;

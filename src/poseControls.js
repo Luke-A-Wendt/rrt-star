@@ -1,7 +1,9 @@
 import { driveMaps } from './driveMaps.js';
 import { dimensions, mapId, mapKey } from './mapLabels.js';
-import { randomCourse } from './randomPoses.js';
-import { INTERACTION, LIMITS, SIMULATION } from './settings.js';
+import { courseOnWalls, randomCourse } from './randomPoses.js';
+import { driverPose } from './planner/waypoints.js';
+import { seededRandom } from './seededRandom.js';
+import { COURSE, INTERACTION, LIMITS, SIMULATION } from './settings.js';
 
 const MAP_ORDER = Object.keys(driveMaps);
 const FRACTIONS = ['⅛', '¼', '½'];
@@ -66,14 +68,15 @@ class PlannerControls {
     this.size = element('map-size');
     this.landscape = false;
     this.revision = 0;
-    this.preferences = {};
+    this.preferences = { goalCount: COURSE.goalsPerMaze };
+    this.onMapChange = onMapChange;
     const initialMap = new URLSearchParams(location.search).get('map');
     this.load(mapKey(initialMap, driveMaps));
 
     const resize = step => {
       const map = MAP_ORDER[MAP_ORDER.indexOf(this.drive.map) + step];
       if (!map) return;
-      this.load(map);
+      if (!this.load(map)) return;
       onMapChange();
       this.updateAddress();
     };
@@ -81,13 +84,34 @@ class PlannerControls {
     this.larger.onclick = () => resize(1);
   }
 
-  load(map, course = driveMaps[map]) {
+  // A size or count change creates one complete random course. The
+  // stock walls provide a fallback if carving runs out of attempts.
+  load(map, course) {
+    if (!course) {
+      const board = driveMaps[map];
+      const { clearance } = this.preferences;
+      const poseCount = this.preferences.goalCount + 1;
+      const previous = this.drive?.map === map ? this.drive : board;
+      const args = [board, previous.walls, previous.poses, Math.random, clearance, poseCount];
+      course = randomCourse(...args) ?? courseOnWalls(...args)
+        ?? courseOnWalls(board, board.walls, board.poses, seededRandom(42), clearance, poseCount);
+      if (!course) return false;
+    }
     const revision = ++this.revision;
     this.drive = {
       map, poses: course.poses, walls: course.walls, edit: revision, wallEdit: revision,
-      travel: true, keepConnected: true, compute: 'gpu', ...this.preferences,
+      travel: true, keepConnected: true, adaptiveGoals: true, compute: 'gpu', ...this.preferences,
     };
     this.updateMapLabel();
+    return true;
+  }
+
+  setGoalCount(count) {
+    const previous = this.preferences.goalCount;
+    if (count === previous) return;
+    this.preferences.goalCount = count;
+    if (this.load(this.drive.map)) this.onMapChange();
+    else this.preferences.goalCount = previous;
   }
 
   setLandscape(landscape) {
@@ -145,7 +169,8 @@ class PlannerControls {
   }
 
   shuffle(state) {
-    const next = randomCourse(driveMaps[state.map], state.fixedWalls, state.poses, Math.random, this.drive.clearance);
+    const next = randomCourse(driveMaps[state.map], state.fixedWalls, state.waypoints ?? state.poses,
+      Math.random, this.drive.clearance, this.preferences.goalCount + 1);
     if (!next) return false;
     this.load(state.map, next);
     return true;
@@ -155,9 +180,12 @@ class PlannerControls {
     if (!state || !event.key.startsWith('Arrow') || this.newCourse(state)) return;
     event.preventDefault();
     // Multiple keypresses between two frames build on the same pending edit.
-    const source = state.edit === this.drive.edit ? state.poses : this.drive.poses;
+    const current = state.edit === this.drive.edit;
+    const source = current ? state.waypoints ?? state.poses : this.drive.poses;
     const poses = source.map(pose => ({ ...pose }));
-    nudge(poses[state.selected], driveMaps[state.map], event, this.landscape, state.limits?.min);
+    const index = state.selected === 0 ? 0 : (state.goalIndex ?? 1);
+    if (current && index === 0 && state.trip) poses[0] = driverPose(state);
+    nudge(poses[index], driveMaps[state.map], event, this.landscape, state.limits?.min);
     this.drive = { ...this.drive, poses, edit: ++this.revision };
   }
 }

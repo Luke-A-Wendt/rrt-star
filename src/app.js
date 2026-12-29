@@ -111,7 +111,7 @@ class PlannerApp {
     const previous = this.config.message;
     this.config.update(state);
     if (state.placementBlocked) {
-      this.showNotice('Place both markers in connected free space.');
+      this.showNotice('Keep all poses in connected free space.');
     } else if (this.config.message && previous !== this.config.message) {
       this.showNotice(this.config.message);
     } else if (previous && !this.config.message) {

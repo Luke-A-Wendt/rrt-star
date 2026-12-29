@@ -1,11 +1,10 @@
 // Install one immutable wall snapshot in both drawing and collision coordinates.
 
 import { driveMaps } from '../driveMaps.js';
-import { newTrip } from '../driveTrip.js';
 import { VIEW_HEIGHT, LIMITS } from '../settings.js';
 import { steering } from '../steering.js';
 import { frameFor, padded, gridFor } from '../wallGrid.js';
-import { toTreePose } from './geometry.js';
+import { installPoses, startTrip } from './waypoints.js';
 
 const { min, sqrt } = Math;
 
@@ -44,14 +43,15 @@ export function loadMap(state, key, options) {
   state.map = board === driveMaps.rooms ? 'rooms' : key;
   state.ppm = board.ppm;
   state.scale = board.scale;
-  state.poses = (options.poses ?? board.poses).map(p => ({
-    ...p
-  }));
+  installPoses(state, options.poses ?? board.poses);
+  state.selected = 1;
   state.drag = null;
-  state.trip = options.travel ? newTrip(toTreePose(state.poses[0])) : null;
+  state.editedGoals = new Set();
   installWalls(state, options);
   state.stride = min(1.6, sqrt(state.scale));
   state.cellWidth = 2 * state.stride;
   state.cols = Math.ceil(board.width / state.cellWidth);
   state.rows = Math.ceil(board.height / state.cellWidth);
+  if (options.travel) startTrip(state);
+  else state.trip = state.coverage = null;
 }

@@ -1,6 +1,6 @@
 // Sliders use physical units. Only this adapter converts speed to the
 // reciprocal pace used by the solver. Changing playback never reprices a path.
-import { COSTS, LIMITS, SEARCH, SIMULATION } from '../settings.js';
+import { COURSE, COSTS, LIMITS, SEARCH, SIMULATION } from '../settings.js';
 import { WALL_SPEED_FACTOR } from '../steering/clearance.js';
 
 const STEERING = [0.125, 0.25, 0.5, 1, 2, 4, 8];
@@ -45,6 +45,30 @@ class Setting {
   }
 }
 
+// Preview the new count during a drag. Carve the maze only on release.
+function courseSize(element, controls) {
+  const field = element('goal-count');
+  const output = element('goal-count-v');
+  field.min = COURSE.minGoals;
+  field.max = COURSE.maxGoals;
+  field.value = controls.preferences.goalCount;
+  field.oninput = () => {
+    const fraction = (Number(field.value) - field.min) / (field.max - field.min);
+    field.style.setProperty('--fill', 100 * fraction + '%');
+    output.textContent = String(field.value);
+  };
+  field.onchange = () => {
+    controls.setGoalCount(Number(field.value));
+    field.value = controls.preferences.goalCount;
+    field.oninput();
+  };
+  field.oninput();
+  return () => {
+    field.value = COURSE.goalsPerMaze;
+    field.onchange();
+  };
+}
+
 export class PlannerSettings {
   constructor(element, controls, plots) {
     const dialog = element('settings');
@@ -72,6 +96,7 @@ export class PlannerSettings {
       new Setting(element, 'search-samples', SAMPLES, SEARCH.samplesPerFrame, '', configure('samples')),
       this.playback,
     ];
+    const resetCount = courseSize(element, controls);
     const trees = element('show-tree'), auto = element('auto-course');
     trees.onchange = () => controls.configure({ tree: trees.checked });
     auto.onchange = () => controls.configure({ autoCourse: auto.checked });
@@ -79,6 +104,7 @@ export class PlannerSettings {
       for (const slider of sliders) slider.reset();
       trees.checked = auto.checked = true;
       controls.configure({ tree: true, autoCourse: true, playback: undefined });
+      resetCount();
       this.speedShown = null;
     };
     element('settings-toggle').onclick = () => {
@@ -103,8 +129,8 @@ export class PlannerSettings {
       this.speedShown = speed;
     }
     const blocked = state.blocked.indexOf(true);
-    const message = state.overLimit ? 'Paused. Raise the curvature limit or move the start.'
-      : blocked === 0 ? 'Paused. Reduce wall clearance or move the start.'
+    const message = state.overLimit ? 'Paused. Raise the curvature limit or move the arrow.'
+      : blocked === 0 ? 'Paused. Reduce wall clearance or move the arrow.'
       : blocked === 1 ? 'Paused. Reduce wall clearance or move the goal.' : '';
     if (message !== this.message) {
       this.message = message;

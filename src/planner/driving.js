@@ -1,5 +1,5 @@
-// Consume checked arc length and move the forward root. Marker 1 stays
-// anchored while the driver advances. The reverse tree aims at the driver.
+// Consume checked arc length and move the forward root. The trail keeps
+// its original starting point as the driver advances. The reverse tree aims at the driver.
 
 import { driveGuide } from '../driveGuide.js';
 import { driveIndex } from '../driveIndex.js';

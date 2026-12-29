@@ -15,6 +15,8 @@ export function insertNode(tree, pose, parent, edge) {
   if (slot < 0) throw Error('Tree capacity');
   const id = pool.ids[slot];
   const bin = cellIndex(tree, pose.x, pose.y);
+  // Count accepted samples from both directions, even after pruning.
+  if (tree.coverage && tree.coverage[bin] < 255) tree.coverage[bin]++;
   const bucket = tree.cells[bin];
   const node = {
     bin,

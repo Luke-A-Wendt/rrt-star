@@ -14,6 +14,14 @@ export const SIMULATION = Object.freeze({
   plotPlaybackFactor: 0.25, // relative to the base rate or a slower manual setting
 });
 
+// Each goal adds one leg after the initial driver pose.
+export const COURSE = Object.freeze({
+  defaultMap: 'yard', // 96 × 134.4 m when no map is specified in the URL
+  goalsPerMaze: 8,
+  minGoals: 1,
+  maxGoals: 8,
+});
+
 // The same physical frame encloses all map sizes. The arrow's reference
 // point must stay strictly farther than the minimum from every surface.
 export const WALL_INSET = 0.56;

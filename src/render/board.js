@@ -4,7 +4,7 @@ import {
   VIEW_WIDTH as W, VIEW_HEIGHT as H, DEFAULT_PPM, GRID_STEP, FOCUS_GRID_STEP, WALL_THICKNESS,
 } from '../settings.js';
 import {plateCorners} from '../wallShape.js';
-import {black, white, orangeInk, box, disc, line, stroke} from './canvas.js';
+import {black, white, box, disc, line, stroke} from './canvas.js';
 
 const DETAIL_SCALE = 2;
 const MIN_WALL_PIXELS = 2;
@@ -14,8 +14,8 @@ const GRID_LEVELS = [
   {multiple: 4, width: 2, color: '#d4d4d43a', tick: .62},
 ];
 const PANEL_STOPS = [
-  [0, '#b94a09'], [.09, '#ff9e41'], [.2, '#ffd090'], [.38, '#ff9b39'],
-  [.55, orangeInk], [.76, '#fa7616'], [.93, '#db5808'], [1, '#9e3b04'],
+  [0, '#999999'], [.09, '#e7e7e7'], [.2, white], [.38, '#f9f9f9'],
+  [.55, '#f5f5f5'], [.76, '#ebebeb'], [.93, '#cbcbcb'], [1, '#8b8b8b'],
 ];
 const {PI, min, max} = Math;
 const panels = new WeakMap();
@@ -193,7 +193,7 @@ function drawObstacles(ctx, blocks, scale, camera = null) {
       ctx.rect(x * zoom, y * zoom, w * zoom, h * zoom);
     }
   }
-  ctx.fillStyle = orangeInk;
+  ctx.fillStyle = white;
   ctx.fill();
   if (glossy) {
     for (const wall of walls) drawPlate(ctx, wall, zoom, thickness * zoom);
@@ -263,7 +263,7 @@ export function mapThumbnail(ctx, board) {
   const screenX = x => 12 + (width - 24) * x / board.width;
   const screenY = y => height - 9 - (height - 18) * y / board.height;
   const thickness = min(3, max(.55, 6 / (board.scale ?? 1)));
-  ctx.fillStyle = orangeInk;
+  ctx.fillStyle = white;
   let shaped = false;
   ctx.beginPath();
   for (const [x, y, w, h, shape] of board.walls) {

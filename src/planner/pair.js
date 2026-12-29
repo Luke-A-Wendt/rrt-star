@@ -1,10 +1,10 @@
 // Manage two independent forests that share one world, one clock and one
 // random stream. The forward tree owns the trip and the complete route.
 
-import { newTrip } from '../driveTrip.js';
+import { startTrip, targetPose } from './waypoints.js';
 import { steering } from '../steering.js';
 import { refreshLinks } from './bridges.js';
-import { DEG_TO_RAD, toTreePose, toTravelEdge, intersectsCut } from './geometry.js';
+import { DEG_TO_RAD, toTravelEdge, intersectsCut } from './geometry.js';
 import { applyCosts, considerRoute } from './routes.js';
 import { resetTree, refreshEndpoints, repriceTree, queueGoalChecks } from './treeLifecycle.js';
 
@@ -41,6 +41,7 @@ export function aimAtDriver(state) {
 
 export function syncReverseTree(state) {
   const reverse = state.reverse;
+  reverse.coverage = state.coverage;
   if (reverse.walls !== state.walls) {
     for (const k of WORLD_FIELDS) {
       reverse[k] = state[k];
@@ -84,7 +85,8 @@ export function resetPair(state) {
 }
 
 export function resetTrip(state) {
-  if (state.trip) state.trip = newTrip(toTreePose(state.poses[0]));
+  if (state.waypoints) targetPose(state, 1);
+  if (state.trip) startTrip(state);
   resetPair(state);
 }
 // The new start frame already exists on the goal side. Transfer the pool

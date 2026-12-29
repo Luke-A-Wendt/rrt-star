@@ -403,7 +403,7 @@ export function wallEditor(el, changed) {
       c.lineWidth = line + 3;
       c.strokeStyle = '#121212';
       c.stroke();
-      c.fillStyle = preview ? '#ff8b29eb' : '#ff9e414d';
+      c.fillStyle = preview ? '#ffffffeb' : '#ffffff4d';
       c.fill();
       c.strokeStyle = ink;
       c.lineWidth = line;

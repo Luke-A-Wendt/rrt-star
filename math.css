@@ -3,7 +3,6 @@
   --ink: #11161b;
   --secondary: #444d56;
   --blue: #00679a;
-  --orange: #ff8b29;
   --panel: linear-gradient(150deg,#161e25,#090d11 74%);
   --mono: Plex,ui-monospace,monospace;
   font: 100%/1.75 Manrope,Arial,sans-serif;
@@ -51,7 +50,7 @@ article section { border-top: 1px solid #1118202b; margin-top: 4.3rem; padding-t
   text-transform: uppercase;
   letter-spacing: .1em;
 }
-.kicker::before { content: ""; height: 4px; width: 25px; background: var(--orange); border-radius: 4px; }
+.kicker::before { content: ""; height: 4px; width: 25px; background: var(--blue); border-radius: 4px; }
 article footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid #11182033; display: flex; justify-content: space-between; }
 
 /* The text of each chapter jumps to it. The adjacent chevron opens
@@ -151,7 +150,7 @@ article .katex { font-size: 1.09em; }
 }
 pre { font: .89rem/1.73 var(--mono); margin: 0; padding: 1rem 1.4rem 1.25rem; overflow-x: auto; tab-size: 2; }
 pre b { font-weight: normal; color: #68c4ff; }
-pre em { color: #ffa65e; font-style: normal; }
+pre em { color: #fff; font-style: normal; }
 .diagram { display: flex; padding: 1.3rem; gap: 1rem; align-items: center; }
 .diagram svg { width: 100%; display: block; height: auto; min-width: 0; }
 .diagram svg + svg { border-left: 1px solid #ffffff38; }

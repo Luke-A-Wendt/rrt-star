@@ -4,13 +4,12 @@ import {VIEW_WIDTH, VIEW_HEIGHT} from './settings.js';
 import {background} from './render/canvas.js';
 import {drawTrees} from './render/density.js';
 import {plates} from './render/board.js';
-import {endpoint, handle} from './render/endpoints.js';
+import {arrowGeometry, drawArrow, drawGoal, handle} from './render/endpoints.js';
 import {drawCuts} from './render/cuts.js';
-import {drawDriver, drawTrail, marker} from './render/motion.js';
+import {drawLegStarts, drawTrail, marker} from './render/motion.js';
 
 export {blueInk, orangeInk, white, black} from './render/canvas.js';
 export {mapThumbnail, shell, plates} from './render/board.js';
-export {endpoint} from './render/endpoints.js';
 export {pointOnRoute} from './render/motion.js';
 
 export function rrtArt(ctx, state) {
@@ -36,14 +35,13 @@ export function rrtArt(ctx, state) {
   const showDriver = point && (state.trip || !state.invalid);
   if (showDriver) drawTrail(ctx, state, point, weight);
   plates(ctx, state);
+  drawLegStarts(ctx, state);
   if (state.cuts?.length || state.sparks?.length) drawCuts(ctx, state, zoom);
   if (state.reverse?.sparks?.length) drawCuts(ctx, {sparks: state.reverse.sparks, t: state.t}, zoom);
 
-  // The driver passes behind the numbered caps and their heading arrows.
-  const active = state.selected === 0 ? 0 : 1;
-  if (showDriver) drawDriver(ctx, point, zoom);
-  endpoint(ctx, state, 1 - active);
-  endpoint(ctx, state, active);
+  // The ring identifies the active goal. At final arrival only the driver remains.
+  if (!state.trip?.arrived) drawGoal(ctx, state);
+  if (showDriver) drawArrow(ctx, arrowGeometry(point, zoom));
   ctx.restore();
 }
 rrtArt.handle = handle;

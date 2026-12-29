@@ -1,12 +1,12 @@
 // All three traces share one horizontal scale. Coordinates here are CSS
 // pixels, independent of the map orientation and canvas backing density.
 import { LIMITS, VIEW_WIDTH } from '../settings.js';
-import { background, blueInk, orangeInk, white } from './canvas.js';
+import { background, blueInk, white } from './canvas.js';
 import { PLOT_INK, TrailStroke } from './trailStroke.js';
 
 const INK = {
   background, field: '#171717', grid: '#313131', axis: '#595959',
-  text: white, muted: '#c4c4c4', limit: orangeInk, trace: blueInk,
+  text: white, muted: '#c4c4c4', limit: white, trace: blueInk,
 };
 const MONO = 'Plex, ui-monospace, monospace';
 const SANS = 'Manrope, Arial, sans-serif';

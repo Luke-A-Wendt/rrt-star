@@ -57,7 +57,7 @@ export function gridFor(board, walls, clearance = LIMITS.wallClearance) {
   return snapshot;
 }
 
-// Verify the actual approach to the grid at all three positions as well
+// Verify the actual approach to the grid at every marker as well
 // as a shortest free grid path. The anchor must stay usable after a restart.
 export function reachable(board, grid, world, poses, driver) {
   const cell = p => clearCellAt(grid, p.x, p.y, world);
@@ -65,7 +65,7 @@ export function reachable(board, grid, world, poses, driver) {
   if (goal < 0) return false;
   const d = distances(grid.links, goal);
   if (!grid.extras?.length && d.includes(-1)) return false;
-  return d[cell(poses[0])] >= 0 && (!driver || d[cell(driver)] >= 0);
+  return poses.every(p => d[cell(p)] >= 0) && (!driver || d[cell(driver)] >= 0);
 }
 
 export function validateEdit(board, walls, state) {
@@ -75,7 +75,7 @@ export function validateEdit(board, walls, state) {
     walls: walls.map(rect => padded(rect, clearance)),
     limits: state.limits
   };
-  return reachable(board, gridFor(board, walls, clearance), world, state.poses, state.trip?.pose) || 'Keep a clear route between 1, the arrow and 2.';
+  return reachable(board, gridFor(board, walls, clearance), world, state.waypoints ?? state.poses, state.trip?.pose) || 'Keep a clear route between the arrow and all poses.';
 }
 
 // Keep custom edits but regenerate the walls on the 4 m grid.

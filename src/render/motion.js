@@ -2,11 +2,28 @@
 // preview has no driver and must reconstruct only the traveled prefix.
 import {DEFAULT_PPM, VIEW_HEIGHT, SIMULATION, COSTS} from '../settings.js';
 import {steering} from '../steering.js';
+import {black, disc, orangeInk} from './canvas.js';
 import {TrailStroke} from './trailStroke.js';
-import {black, white, fill, halo, stroke} from './canvas.js';
 
 const PREVIEW_METERS_PER_SECOND = SIMULATION.playbackRate / COSTS.forwardCost;
-const ARROW_SCALE = 1.15;
+
+const DOT_RADIUS = 10; // logical pixels at overview scale
+
+// Index 0 is the original departure. Each intermediate arrival becomes
+// another departure when the planner advances to the next goal.
+export function drawLegStarts(ctx, state) {
+  if (!state.trip) return;
+  const poses = state.waypoints ?? state.poses;
+  const ppm = state.ppm ?? DEFAULT_PPM;
+  const zoom = state.view?.zoom ?? 1;
+  const count = state.goalIndex ?? 1;
+  for (let i = 0; i < count; i++) {
+    const x = poses[i].x * ppm;
+    const y = VIEW_HEIGHT - poses[i].y * ppm;
+    disc(ctx, x, y, (DOT_RADIUS + 3) / zoom, black);
+    disc(ctx, x, y, DOT_RADIUS / zoom, orangeInk);
+  }
+}
 
 function appendPreview(stroke, edges, point) {
   for (let i = 0; i <= point.index; i++) {
@@ -81,25 +98,4 @@ function onEdge(edge, index, fraction) {
   const x = path[k] + t * (path[k + 2] - path[k]);
   const y = path[k + 1] + t * (path[k + 3] - path[k + 1]);
   return {x, y, h: steering.heading(edge, fraction), gear: edge.sig, edge, index, fraction};
-}
-
-export function drawDriver(ctx, point, zoom = 1) {
-  ctx.save();
-  ctx.translate(point.x, point.y);
-  ctx.rotate(-point.h);
-  // Keep the vehicle legible at the same scale across all map sizes.
-  const size = ARROW_SCALE * (zoom > 1 ? 1.45 : 1) / zoom;
-  ctx.scale(size, size);
-  halo(ctx, 0, 0, 35, white);
-  ctx.beginPath();
-  ctx.moveTo(17, 0);
-  ctx.lineTo(-12, -12);
-  ctx.lineTo(-8, 0);
-  ctx.lineTo(-12, 12);
-  ctx.closePath();
-  ctx.lineJoin = 'round';
-  stroke(ctx, black, 10);
-  stroke(ctx, white, 3);
-  fill(ctx, white);
-  ctx.restore();
 }

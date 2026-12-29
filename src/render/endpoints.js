@@ -1,91 +1,79 @@
-// Pose headings use degrees, counterclockwise in world space. Canvas y grows down.
-import {VIEW_WIDTH as W, VIEW_HEIGHT as H, DEFAULT_PPM} from '../settings.js';
-import {black, white, disc, halo, line, stroke, fill} from './canvas.js';
+// The same geometry drives painting and pointer selection for both arrows.
+// Canvas y points down. Solver headings are radians, editable poses use degrees.
+import {DEFAULT_PPM, VIEW_HEIGHT, VIEW_WIDTH} from '../settings.js';
+import {black, orangeInk, disc, fill, halo, stroke} from './canvas.js';
+import {marker} from './motion.js';
 
-const DISC_RADIUS = 31;
-const TIP = 58;
-const HANDLE = 44;
-const OUTLINE = 4;
-const LABEL_FONT = 'bold 40px Arial, sans-serif';
-const {PI, min, max, cos, sin, hypot} = Math;
+const ARROW_SCALE = 1.15;
+const ARROW_TIP = 17;
+const GOAL_RADIUS_METERS = 0.5;
+const MIN_RING_RADIUS = 25; // logical pixels, just beyond the arrow tip
 
-// Clamp only the visible outline. An arrow pointing away from the frame
-// shouldn't push the number farther away from the actual pose.
-function fitAxis(position, length, direction, size) {
-  const margin = max(DISC_RADIUS, -direction * TIP) + OUTLINE;
-  const farMargin = max(DISC_RADIUS, direction * TIP) + OUTLINE;
-  return max(margin * size, min(length - farMargin * size, position));
+// Keep an outward-facing tip accessible at the edge of the overview without
+// changing the underlying pose. The follow camera can see beyond the board.
+function fitTip(value, offset, span, inset) {
+  if (offset < 0) return Math.max(value, inset - offset);
+  if (offset > 0) return Math.min(value, span - inset - offset);
+  return value;
 }
 
-// One geometry for drawing and hit testing. Zoom changes the map beneath
-// the badge, keeping the arrow and the disc equally easy to grab.
-export function markerGeometry(pose, ppm = DEFAULT_PPM, other, zoom = 1) {
-  const x = ppm * pose.x, y = H - ppm * pose.y;
-  const angle = -pose.h * PI / 180;
-  const gap = other ? ppm * hypot(pose.x - other.x, pose.y - other.y) : Infinity;
-  const room = min(x, y, W - x, H - y, gap / 2);
-  const size = min(1, max(.7, room * zoom / (TIP + OUTLINE))) / zoom;
-  const dx = cos(angle), dy = sin(angle);
-  const cx = fitAxis(x, W, dx, size), cy = fitAxis(y, H, dy, size);
-  return {
-    x: cx, y: cy, size, radius: DISC_RADIUS * size,
-    arrow: {x: cx + HANDLE * size * dx, y: cy + HANDLE * size * dy}
-  };
+export function arrowGeometry(point, zoom = 1) {
+  const {h} = point;
+  const size = ARROW_SCALE * (zoom > 1 ? 1.45 : 1) / zoom;
+  const dx = ARROW_TIP * size * Math.cos(h);
+  const dy = -ARROW_TIP * size * Math.sin(h);
+  const x = zoom > 1 ? point.x : fitTip(point.x, dx, VIEW_WIDTH, 3 * size);
+  const y = zoom > 1 ? point.y : fitTip(point.y, dy, VIEW_HEIGHT, 3 * size);
+  return {x, y, h, size, radius: 10 * size, arrow: {x: x + dx, y: y + dy}};
 }
 
-export function handle(...args) {
-  return markerGeometry(...args).arrow;
+export function markerGeometry(pose, ppm = DEFAULT_PPM, zoom = 1) {
+  return arrowGeometry({
+    x: pose.x * ppm,
+    y: VIEW_HEIGHT - pose.y * ppm,
+    h: pose.h * Math.PI / 180,
+  }, zoom);
 }
 
-function drawHeading(ctx, heading) {
-  ctx.save();
-  ctx.rotate(-heading * PI / 180);
-  ctx.lineJoin = 'round';
-  ctx.beginPath();
-  ctx.moveTo(TIP, 0);
-  ctx.lineTo(21, -22);
-  ctx.lineTo(27, 0);
-  ctx.lineTo(21, 22);
-  ctx.closePath();
-  stroke(ctx, black, OUTLINE * 2);
-  fill(ctx, white);
-  ctx.restore();
+export function handle(pose, ppm, zoom) {
+  return markerGeometry(pose, ppm, zoom).arrow;
 }
 
-function drawNumber(ctx, number) {
-  disc(ctx, 0, 0, DISC_RADIUS, black);
-  disc(ctx, 0, 0, 26, white);
-  disc(ctx, 0, 0, 25, '#dadada', 2);
-  ctx.fillStyle = black;
-  ctx.font = LABEL_FONT;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'alphabetic';
-  ctx.fillText(String(number), 0, 14);
+export function waypointGeometry(state, index) {
+  const zoom = state.view?.zoom ?? 1;
+  if (index === 0) {
+    return state.trip ? arrowGeometry(marker(state), zoom) : markerGeometry(state.poses[0], state.ppm, zoom);
+  }
+  if (index !== (state.goalIndex ?? 1)) return null;
+  return markerGeometry(state.poses[1], state.ppm, zoom);
 }
 
-function drawBlocked(ctx) {
-  disc(ctx, 21, -21, 13, black);
-  disc(ctx, 21, -21, 12, white, 2);
-  ctx.beginPath();
-  line(ctx, 16, -26, 26, -16);
-  line(ctx, 16, -16, 26, -26);
-  stroke(ctx, white, 3.5);
+export function drawGoal(ctx, state) {
+  const goal = waypointGeometry(state, state.goalIndex ?? 1);
+  const zoom = state.view?.zoom ?? 1;
+  const ppm = state.ppm ?? DEFAULT_PPM;
+  // The arrow stays readable as maps grow, so keep the ring outside it.
+  const radius = Math.max(GOAL_RADIUS_METERS * ppm, MIN_RING_RADIUS / zoom);
+  drawArrow(ctx, goal);
+  disc(ctx, goal.x, goal.y, radius, black, 6 / zoom);
+  disc(ctx, goal.x, goal.y, radius, orangeInk, 3 / zoom);
 }
 
-export function endpoint(ctx, state, index) {
-  const pose = state.poses[index];
-  const {x, y, size} = markerGeometry(pose, state.ppm, state.poses[1 - index], state.view?.zoom);
-  const landscape = state.view?.landscape ?? ctx.canvas.width > ctx.canvas.height;
-  const blocked = state.blocked?.[index] && (index === 1 || !state.trip?.distance);
-
-  halo(ctx, x, y, 52 * size, white);
+export function drawArrow(ctx, {x, y, h, size}) {
   ctx.save();
   ctx.translate(x, y);
+  ctx.rotate(-h);
   ctx.scale(size, size);
-  // The number covers the base of its arrow so the two share a clean edge.
-  drawHeading(ctx, pose.h);
-  if (landscape) ctx.rotate(-PI / 2);
-  drawNumber(ctx, index + 1);
-  if (blocked) drawBlocked(ctx);
+  halo(ctx, 0, 0, 35, orangeInk);
+  ctx.beginPath();
+  ctx.moveTo(ARROW_TIP, 0);
+  ctx.lineTo(-12, -12);
+  ctx.lineTo(-8, 0);
+  ctx.lineTo(-12, 12);
+  ctx.closePath();
+  ctx.lineJoin = 'round';
+  stroke(ctx, black, 10);
+  stroke(ctx, orangeInk, 3);
+  fill(ctx, orangeInk);
   ctx.restore();
 }

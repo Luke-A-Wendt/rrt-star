@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#e5e5e5">
 <title>RRT* Path Planner</title>
-<meta name="description" content="Watch a bidirectional RRT* planner drive through five maze sizes. Adjust curvature, move the endpoints, or cut the search trees to make the planner adapt.">
+<meta name="description" content="Watch a bidirectional RRT* planner drive through five maze sizes. Adjust curvature, move either arrow, or cut the search trees to make the planner adapt.">
 <link rel="icon" type="image/svg+xml" href="./mark.svg">
 <link rel="preload" as="font" type="font/woff2" href="./fonts/manrope.woff2" crossorigin>
 <link rel="stylesheet" href="./header.css">
@@ -31,7 +31,7 @@
   <div class="views">
    <div id="stage">
     <canvas id="particles" width="750" height="1050" aria-hidden="true"></canvas>
-    <canvas id="overlay" width="750" height="1050" tabindex="0" aria-label="Planner map. Drag 1 or 2 to move the start or finish. Drag an arrowhead to turn it. Tap or swipe to cut the blue trees. Arrow keys nudge the selected marker. Hold Shift to turn it. The white trail shows forward travel as a solid line and reverse as dashes."></canvas>
+    <canvas id="overlay" width="750" height="1050" tabindex="0" aria-label="Planner map. The orange arrow drives to the circled orange arrow. Each arrival reveals the next goal. Drag the driver to set a new start, or drag the goal to move it. Drag either tip to change heading. Tap or swipe to cut the blue trees. Arrow keys nudge the selected marker. Hold Shift to turn it. An orange dot marks the start of each leg. The orange trail shows forward travel as a solid line and reverse as dashes."></canvas>
     <div id="notice" role="status" hidden></div>
     <div id="startup" role="status">Starting planner…</div>
    </div>
@@ -61,14 +61,14 @@
    Plots
   </button>
   <div class="map-rocker" role="group" aria-label="Map size">
-   <button type="button" id="map-decrease" aria-label="Decrease map size" aria-describedby="map-size" disabled>
+   <button type="button" id="map-decrease" aria-label="Decrease map size" aria-describedby="map-size">
     <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 6.5l7 7 7-7"/></svg>
    </button>
    <button type="button" id="map-increase" aria-label="Increase map size" aria-describedby="map-size">
     <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 13.5l7-7 7 7"/></svg>
    </button>
    <span aria-hidden="true">Map size</span>
-   <span id="map-size" hidden>24 × 33.6 m</span>
+   <span id="map-size" hidden>96 × 134.4 m</span>
   </div>
   <button type="button" id="settings-toggle" aria-label="Planner settings" aria-haspopup="dialog" aria-controls="settings" title="Planner settings">
    <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -84,6 +84,18 @@
   <button type="button" id="settings-close" autofocus>Done</button>
  </header>
  <div class="settings-body">
+  <section>
+   <h3>Maze</h3>
+   <div class="control">
+    <label for="goal-count">Goals per maze</label>
+    <output id="goal-count-v" for="goal-count">8</output>
+    <input id="goal-count" class="config-range" type="range" min="1" max="8" step="1" value="8" aria-describedby="goal-count-help">
+   </div>
+   <p id="goal-count-help">The circled arrow shows the current goal. Changing the count starts a new maze.</p>
+   <div class="switches">
+    <label><input id="auto-course" type="checkbox" checked>Randomize after final goal</label>
+   </div>
+  </section>
   <section>
    <h3>Hard constraints</h3>
    <div class="control-grid">
@@ -162,7 +174,6 @@
    <p>Playback scales with map size until you set it manually. Choose 1× for real time.</p>
    <div class="switches">
     <label><input id="show-tree" type="checkbox" checked>Show search trees</label>
-    <label><input id="auto-course" type="checkbox" checked>Randomize on arrival</label>
    </div>
   </section>
   <button type="button" id="settings-reset">Restore defaults</button>
