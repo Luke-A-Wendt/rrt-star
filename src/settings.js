@@ -19,7 +19,7 @@ export const COURSE = Object.freeze({
   defaultMap: 'yard', // 96 × 134.4 m when no map is specified in the URL
   goalsPerMaze: 8,
   minGoals: 1,
-  maxGoals: 8,
+  maxGoals: 16,
 });
 
 // The same physical frame encloses all map sizes. The arrow's reference
