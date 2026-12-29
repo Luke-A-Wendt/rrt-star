@@ -1,0 +1,64 @@
+@font-face {
+  font-family: Manrope;
+  src: url(./fonts/manrope.woff2) format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: Plex;
+  src: url(./fonts/plex.woff2) format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+
+/* Shared navigation. Safe-area spacing belongs to the header, so the
+   planner and the article use the same top edge on a phone. */
+:root {
+  --page-width: 71.75rem;
+  --gutter: clamp(16px,4vw,48px);
+  --bar-height: clamp(48px,7.4vh,66px);
+}
+
+.masthead {
+  padding: env(safe-area-inset-top) max(var(--gutter),env(safe-area-inset-right))
+           0 max(var(--gutter),env(safe-area-inset-left));
+  border-bottom: 1px solid #c9cdd1;
+  background: linear-gradient(#fff,#f5f7f9);
+  box-shadow: 0 1px #fff;
+}
+
+.masthead nav {
+  max-width: var(--page-width);
+  margin: auto;
+  height: var(--bar-height);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* Both page links share one text style in every navigation state. */
+.masthead a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 42px;
+  font: 800 1.55rem/1 Manrope,Arial,sans-serif;
+  letter-spacing: -.05em;
+  color: #080808;
+  text-decoration: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.masthead a:focus-visible {
+  outline: 3px solid #097acd;
+  outline-offset: 3px;
+}
+@media (max-width: 600px) {
+  :root { --bar-height: 54px; }
+  .masthead a { font-size: 1.4rem; }
+}
+@media (max-height: 485px) {
+  :root { --bar-height: 40px; }
+  .masthead a { min-height: 34px; font-size: 1.2rem; }
+}

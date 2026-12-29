@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#e5e5e5">
+<title>RRT* Path Planner</title>
+<meta name="description" content="Watch a bidirectional RRT* planner drive through five maze sizes. Adjust curvature, move the endpoints, or cut the search trees to make the planner adapt.">
+<link rel="icon" type="image/svg+xml" href="./mark.svg">
+<link rel="preload" as="font" type="font/woff2" href="./fonts/manrope.woff2" crossorigin>
+<link rel="stylesheet" href="./header.css">
+<link rel="stylesheet" href="./style.css">
+<!-- Discover the main module groups in parallel on a cold load. -->
+<link rel="modulepreload" href="./src/driveTree.js">
+<link rel="modulepreload" href="./src/steering.js">
+<link rel="modulepreload" href="./src/rrtArt.js">
+<link rel="modulepreload" href="./src/poseControls.js">
+<link rel="modulepreload" href="./src/planner/iteration.js">
+<link rel="modulepreload" href="./src/planner/edits.js">
+<script type="module" src="./src/app.js"></script>
+</head>
+<body>
+<header class="masthead">
+ <nav aria-label="Main">
+  <a class="brand" href="./" aria-current="page">RRT*</a>
+  <a class="math-link" href="./math.html">MATH</a>
+ </nav>
+</header>
+<main aria-label="RRT* Path Planner">
+ <section class="viewport" aria-label="Interactive search map">
+  <div class="views">
+   <div id="stage">
+    <canvas id="particles" width="750" height="1050" aria-hidden="true"></canvas>
+    <canvas id="overlay" width="750" height="1050" tabindex="0" aria-label="Planner map. Drag 1 or 2 to move the start or finish. Drag an arrowhead to turn it. Tap or swipe to cut the blue trees. Arrow keys nudge the selected marker. Hold Shift to turn it. The white trail shows forward travel as a solid line and reverse as dashes."></canvas>
+    <div id="notice" role="status" hidden></div>
+    <div id="startup" role="status">Starting planner…</div>
+   </div>
+   <section id="plot-panel" aria-label="Path measurements" aria-hidden="true" inert>
+    <div class="plot-view">
+     <canvas id="path-chart" tabindex="0" role="img" aria-describedby="plot-help"
+      aria-label="Curvature, curvature rate and wall clearance by distance traveled"></canvas>
+    </div>
+    <p id="plot-help" hidden>Drag the chart horizontally or use the arrow keys to review the path. Tap the chart or press End to follow the latest point. Select Plots again or press Escape to close.</p>
+   </section>
+  </div>
+ </section>
+ <footer class="dock">
+  <div class="steering">
+   <div class="setting">
+    <label for="field"><span>Max </span>curvature</label>
+    <output id="field-v" for="field">½ m⁻¹</output>
+   </div>
+   <input id="field" type="range" aria-label="Maximum curvature" min="-3" max="3" step="1" value="-1" aria-valuetext="0.5 per meter">
+   <div class="ticks" aria-hidden="true"><span>⅛</span><span>¼</span><span>½</span><span>1</span><span>2</span><span>4</span><span>8</span></div>
+  </div>
+  <button type="button" id="plot-toggle" aria-controls="plot-panel" aria-expanded="false">
+   <svg viewBox="0 0 32 22" aria-hidden="true">
+    <path class="plot-axis" d="M2 2v18h28"/>
+    <path d="M5 14l5-6 5 4 7-9 6 5"/>
+   </svg>
+   Plots
+  </button>
+  <div class="map-rocker" role="group" aria-label="Map size">
+   <button type="button" id="map-decrease" aria-label="Decrease map size" aria-describedby="map-size" disabled>
+    <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 6.5l7 7 7-7"/></svg>
+   </button>
+   <button type="button" id="map-increase" aria-label="Increase map size" aria-describedby="map-size">
+    <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 13.5l7-7 7 7"/></svg>
+   </button>
+   <span aria-hidden="true">Map size</span>
+   <span id="map-size" hidden>24 × 33.6 m</span>
+  </div>
+  <button type="button" id="settings-toggle" aria-label="Planner settings" aria-haspopup="dialog" aria-controls="settings" title="Planner settings">
+   <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="m9.8 2-.5 2.3-2 .9-2.1-1.1-2.6 3.3 1.5 1.9-.5 2.2-2 1.2 1 4.1 2.4.2 1.4 1.7-.3 2.3 3.8 1.8 1.6-1.8h2.1l1.6 1.8 3.8-1.8-.3-2.3 1.4-1.7 2.4-.2 1-4.1-2-1.2-.5-2.2 1.5-1.9-2.6-3.3-2.1 1.1-2-.9L15.3 2Z" transform="translate(0 -0.3) scale(.96)"/>
+    <circle cx="12" cy="12" r="3.4"/>
+   </svg>
+  </button>
+ </footer>
+</main>
+<dialog id="settings" aria-labelledby="settings-title">
+ <header class="settings-bar">
+  <h2 id="settings-title">Planner settings</h2>
+  <button type="button" id="settings-close" autofocus>Done</button>
+ </header>
+ <div class="settings-body">
+  <section>
+   <h3>Hard constraints</h3>
+   <div class="control-grid">
+    <div class="control">
+     <label for="config-k">Max curvature</label>
+     <output id="config-k-v" for="config-k"></output>
+     <input id="config-k" class="config-range" type="range">
+    </div>
+    <div class="control">
+     <label for="config-rate">Max curvature rate</label>
+     <output id="config-rate-v" for="config-rate"></output>
+     <input id="config-rate" class="config-range" type="range">
+    </div>
+    <div class="control">
+     <label for="config-gap">Min wall clearance</label>
+     <output id="config-gap-v" for="config-gap"></output>
+     <input id="config-gap" class="config-range" type="range">
+    </div>
+   </div>
+   <p id="constraint-warning" role="status" hidden></p>
+  </section>
+  <section>
+   <h3>Speed limits</h3>
+   <p>The lowest speed sets the pace. Halving curvature or its rate raises that limit fourfold. The first 5 cm of extra clearance doubles the wall speed.</p>
+   <div class="control-grid">
+    <div class="control">
+     <label for="speed-forward">Forward</label>
+     <output id="speed-forward-v" for="speed-forward"></output>
+     <input id="speed-forward" class="config-range" type="range">
+    </div>
+    <div class="control">
+     <label for="speed-reverse">Reverse</label>
+     <output id="speed-reverse-v" for="speed-reverse"></output>
+     <input id="speed-reverse" class="config-range" type="range">
+    </div>
+    <div class="control">
+     <label for="speed-k">At max curvature</label>
+     <output id="speed-k-v" for="speed-k"></output>
+     <input id="speed-k" class="config-range" type="range">
+    </div>
+    <div class="control">
+     <label for="speed-rate">At max curvature rate</label>
+     <output id="speed-rate-v" for="speed-rate"></output>
+     <input id="speed-rate" class="config-range" type="range">
+    </div>
+    <div class="control">
+     <label for="speed-wall">At min wall clearance</label>
+     <output id="speed-wall-v" for="speed-wall"></output>
+     <input id="speed-wall" class="config-range" type="range">
+    </div>
+   </div>
+  </section>
+  <section>
+   <h3>Gear changes</h3>
+   <p>Each change of direction adds a fixed delay. The first gear is free.</p>
+    <div class="control">
+     <label for="shift-time">Time per shift</label>
+     <output id="shift-time-v" for="shift-time"></output>
+     <input id="shift-time" class="config-range" type="range">
+    </div>
+  </section>
+  <section>
+   <h3>Search and playback</h3>
+   <div class="control-grid">
+    <div class="control">
+     <label for="search-samples">Samples per tree / frame</label>
+     <output id="search-samples-v" for="search-samples"></output>
+     <input id="search-samples" class="config-range" type="range">
+    </div>
+    <div class="control">
+     <label for="sim-speed">Playback speed</label>
+     <output id="sim-speed-v" for="sim-speed"></output>
+     <input id="sim-speed" class="config-range" type="range">
+    </div>
+   </div>
+   <p>Playback scales with map size until you set it manually. Choose 1× for real time.</p>
+   <div class="switches">
+    <label><input id="show-tree" type="checkbox" checked>Show search trees</label>
+    <label><input id="auto-course" type="checkbox" checked>Randomize on arrival</label>
+   </div>
+  </section>
+  <button type="button" id="settings-reset">Restore defaults</button>
+ </div>
+</dialog>
+<noscript>Enable JavaScript to run the path planner.</noscript>
+</body>
+</html>
