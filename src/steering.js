@@ -16,7 +16,7 @@ import { solveConnection } from './steering/connection.js';
 const { abs, ceil, cos, hypot, max, sin } = Math;
 
 // Distances in metres. Both step sizes must fit the wall index allowance.
-const FORWARD_STEP = 0.115;
+const FORWARD_STEP = 0.11;
 const REVERSE_STEP = 0.045;
 const TRACE_MARGIN = 0.000005;
 const RECHECK_MARGIN = 0.000025;

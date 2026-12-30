@@ -143,6 +143,33 @@ function alignHeading(state, pose, h, gear, intersectsCut) {
   }
 }
 
+// An odd number of alternating, identical strokes can reverse the heading
+// without any net displacement. Each stroke turns through π/count. Its
+// curvature ramps up, holds, then ramps down to zero before shifting.
+function halfTurn(state, root, first, turn, count, intersectsCut) {
+  const angle = PI / count;
+  const rate = 0.95 * state.b;
+  const peak = min(0.95 * state.a, Math.sqrt(angle * rate));
+  const ramp = peak / rate;
+  const hold = angle / peak - ramp;
+  const route = [];
+  let v = root;
+  let paid = 0;
+  for (let i = 0; i < count; i++) {
+    const gear = i % 2 ? -first : first;
+    const k = turn * gear * peak;
+    for (const [length, endK] of [[ramp, k], [hold, k], [ramp, 0]]) {
+      if (length <= 1e-8) continue;
+      const edge = extend(state, v, gear, length, endK);
+      if (!edge || intersectsCut(state, edge)) return;
+      paid += edgeCost(state, v.gear, edge);
+      route.push(edge);
+      v = { x: edge.x, y: edge.y, h: edge.endH, k: edge.endK, gear };
+    }
+  }
+  return { end: v, route, paid };
+}
+
 // Attach an exact root or a surviving local branch to the corridor. Run
 // this same search in the goal tree's local frame for its terminal leg.
 function approach(state, tree, chain, gear, intersectsCut, tight = false) {
@@ -201,39 +228,57 @@ function approach(state, tree, chain, gear, intersectsCut, tight = false) {
     join(v, null, v.cost);
   }
   if (best && best.rank < state.shift) return best;
-  // Limited multipoint turns for obstructed headings. Alternate gear
-  // only at a real knot. Every change of curvature takes arc length.
-  const toward = wrap(targets[0].h - root.h) < 0 ? -1 : 1;
+  // Alternate gear only at a real knot. Every change of curvature takes
+  // arc length. An optional half-stroke centres the turn in the free cell.
+  function tryTurn(turn, length, first, center, extra) {
+    if (!back && state.forwardStart && (center ? -first : first) < 0) return;
+    let v = root;
+    let paid = 0;
+    const route = [];
+    for (let i = -center; i < (tight ? 38 : 10); i++) {
+      if (best && paid >= best.rank + credit.at(-1)) break;
+      const sign = i >= 0 && i % 4 < 2 ? first : -first;
+      const k = i % 2 ? 0 : turn * sign * 0.94 * min(state.a, length * state.b);
+      const distance = length + (i === 0 || i === 1 ? extra : 0);
+      const edge = extend(state, v, sign, distance, k);
+      if (!edge || intersectsCut(state, edge)) break;
+      paid += edgeCost(state, v.gear, edge);
+      route.push(edge);
+      v = { x: edge.x, y: edge.y, h: edge.endH, k: edge.endK, gear: sign };
+      join(v, route, paid);
+    }
+  }
+  const delta = wrap(targets[0].h - root.h);
+  const toward = delta < 0 ? -1 : 1;
   const lengths = tight ? [0.9, 0.68, 1.1, 1.2, 1.35] : [0.9, 0.68, 1.1];
-  for (const length of lengths) {
-    for (const first of [-gear, gear]) {
-      for (let center = 0; center <= Number(tight); center++) {
-        if (!back && state.forwardStart && (center ? -first : first) < 0) continue;
-        let v = root;
-        let paid = 0;
-        const route = [];
-        // A preliminary half-stroke centres the maneuver in the free cell.
-        for (let i = -center; i < (tight ? 38 : 10); i++) {
-          const gear = i >= 0 && i % 4 < 2 ? first : -first;
-          if (best && paid >= best.rank + credit.at(-1)) break;
-          const k = i % 2 ? 0 : toward * gear * 0.94 * min(state.a, length * state.b);
-          const edge = extend(state, v, gear, length, k);
-          if (!edge || intersectsCut(state, edge)) break;
-          paid += edgeCost(state, v.gear, edge);
-          route.push(edge);
-          v = {
-            x: edge.x,
-            y: edge.y,
-            h: edge.endH,
-            k: edge.endK,
-            gear
-          };
-          join(v, route, paid);
+  // Facing away from the faster lane, the nearer wall may block the
+  // shortest rotation. Try both sides and a longer initial swing.
+  const turnaround = abs(delta) > PI / 2 && rate < steering.signCost(-gear, state);
+  if (turnaround && abs(root.k) < 1e-9) {
+    for (const count of [3, 5]) {
+      for (const first of [gear, -gear]) {
+        if (!back && state.forwardStart && first < 0) continue;
+        for (const side of [toward, -toward]) {
+          const turn = halfTurn(state, root, first, side, count, intersectsCut);
+          if (turn) join(turn.end, turn.route, turn.paid);
         }
       }
     }
   }
-  if (!best && tight && Math.abs(root.k) < 1e-9 && (back || !state.forwardStart || gear > 0)) {
+  for (const length of lengths) {
+    for (const first of [-gear, gear]) {
+      for (let center = 0; center <= Number(tight); center++) {
+        tryTurn(toward, length, first, center, 0);
+        if (!turnaround) continue;
+        tryTurn(-toward, length, first, center, 0);
+        tryTurn(toward, length, first, center, 1);
+        tryTurn(-toward, length, first, center, 1);
+      }
+    }
+  }
+  // The alignment fallback finishes at zero curvature. A rounded door
+  // with nonzero curvature needs an exact steering connection instead.
+  if (!best && tight && !targets[0].k && abs(root.k) < 1e-9 && (back || !state.forwardStart || gear > 0)) {
     const target = targets[0];
     const h = Math.atan2(gear * (target.y - root.y), gear * (target.x - root.x));
     const entry = {
@@ -394,9 +439,16 @@ function tightCorridor(state, chain, intersectsCut, toTravelEdge) {
 function corridor(state, path, gear, intersectsCut, toTravelEdge) {
   const limit = min(state.a, state.b);
   const chain = limit >= 0.5 && limit < 0.6 ? roundBends(path, gear) : path;
-  const start = approach(state, state, chain, gear, intersectsCut);
+  // Resolve a difficult endpoint locally before replacing a whole chain
+  // of smooth bends with gear changes at the intervening doorways.
+  function attach(tree) {
+    const direct = approach(state, tree, chain, gear, intersectsCut);
+    if (direct || steering.signCost(gear, state) >= steering.signCost(-gear, state)) return direct;
+    return approach(state, tree, chain, gear, intersectsCut, true);
+  }
+  const start = attach(state);
   if (!start) return;
-  const end = approach(state, state.reverse, chain, gear, intersectsCut);
+  const end = attach(state.reverse);
   if (!end) return;
   const edges = start.route;
   const last = chain.length - 1 - end.index;
@@ -431,16 +483,24 @@ export function seed(state, intersectsCut, considerRoute, toTravelEdge) {
   guide.version = state.version;
   guide.attempt = state.frame;
   if (!tightLimits(state)) {
-    // Try the existing gear first, then the opposite direction.
-    const first = state.root.gear || state.best?.edges[0]?.sig || (state.forwardCost <= state.reverseCost ? 1 : -1);
+    // A shift-free route from the previous leg can still be expensive.
+    // Compare both cruising gears using the actual incoming gear.
+    const first = state.forwardCost <= state.reverseCost ? 1 : -1;
+    const lowerBound = hypot(state.goal.x - state.root.x, state.goal.y - state.root.y) * steering.signCost(first, state);
     for (const gear of [first, -first]) {
+      if (state.best?.time <= lowerBound + 1e-8) return;
       const route = corridor(state, doorwayPoses(state, cell, gear), gear, intersectsCut, toTravelEdge);
       if (route) considerRoute(state, route);
-      if (state.best && !state.best.shifts) break;
     }
-    // A protruding wall can block the smooth turn in an open passage.
-    // Retry with the tight-corner solver only when no route is available.
-    if (state.best || state.cuts.length || min(state.a, state.b) < 0.5) return;
+    if (state.cuts.length || min(state.a, state.b) < 0.5) return;
+    // Retry the whole chain if the slower gear covers at least the arc
+    // length of a half-turn at maximum curvature and could pay for two
+    // shifts. This only budgets search. Full route costs decide the winner.
+    if (state.best) {
+      const slowerDistance = first > 0 ? state.best.reverse : state.best.forward;
+      const savings = slowerDistance * abs(state.reverseCost - state.forwardCost);
+      if (savings <= 2 * state.shift || slowerDistance < PI / state.a) return;
+    }
   }
   const route = tightCorridor(state, doorwayPoses(state, cell, 1), intersectsCut, toTravelEdge);
   if (route) considerRoute(state, route);

@@ -1,13 +1,13 @@
-// A three-metre drive parallel to one wall, with its upper face at y = 7 − gap.
+// Centre the 3 m drive so the frame never limits the 0.5–9 m wall example.
 // The same trace and timing routines as the planner decide what is possible.
 import { steering } from './steering.js';
 import { paddedWall } from './angledClearance.js';
 import { COSTS, LIMITS, WALL_THICKNESS } from './settings.js';
 
 export function wallExample(gap) {
-  const start = { x: 6, y: 7, h: 0, k: 0 };
-  const end = { ...start, x: 9 };
-  const wall = [4, start.y - gap - WALL_THICKNESS, 8, WALL_THICKNESS];
+  const start = { x: 10.5, y: 14, h: 0, k: 0 };
+  const end = { ...start, x: start.x + 3 };
+  const wall = [8, start.y - gap - WALL_THICKNESS, 8, WALL_THICKNESS];
   const world = {
     ...COSTS, a: LIMITS.curvature, b: LIMITS.curvatureRate,
     walls: [paddedWall(wall, LIMITS.wallClearance)],

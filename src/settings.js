@@ -16,8 +16,8 @@ export const SIMULATION = Object.freeze({
 
 // Each goal adds one leg after the initial driver pose.
 export const COURSE = Object.freeze({
-  defaultMap: 'yard', // 96 × 134.4 m when no map is specified in the URL
-  goalsPerMaze: 8,
+  defaultMap: 'rooms', // 24 × 33.6 m when no map is specified in the URL
+  goalsPerMaze: 1,
   minGoals: 1,
   maxGoals: 16,
 });
@@ -37,11 +37,11 @@ export const LIMITS = Object.freeze({
 });
 
 // Each speed setting is stored as a pace (seconds/metre). Only the
-// slowest applicable pace counts. A change of direction adds a fixed delay.
+// slowest applicable pace counts. Shifts affect planning, not animation.
 export const COSTS = Object.freeze({
-  forwardCost: 1, // 1 m/s
-  reverseCost: 1, // 1 m/s
-  shift: 16, // simulated seconds per gear change
+  forwardCost: 0.125, // 8 m/s
+  reverseCost: 4, // 0.25 m/s
+  shift: 16, // seconds per gear change in the route objective
   slow: 2, // reference pace near a wall, before the inverse gap factor
   curveCost: 4, // 0.25 m/s at maximum curvature
   rateCost: 2, // 0.5 m/s at maximum curvature rate

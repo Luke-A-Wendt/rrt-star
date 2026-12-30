@@ -17,7 +17,6 @@ export function newTrip(pose) {
     }],
     distance: 0,
     rate: 0,
-    shiftElapsed: 0,
     arrived: false,
     rejected: new WeakSet()
   };
@@ -61,42 +60,21 @@ function partialDistance(length, intervals, seconds) {
   return length;
 }
 
-// Spend one frame of simulation time on the checked prefix. Each actual
-// gear change costs the same fixed time, including those inside a frame.
-// Credit survives replanning at the same pose, never movement in either gear.
+// Shift penalties affect route selection only. Spend the whole display
+// frame on movement, applying each interval's speed cap in its own gear.
 export function consumeTime(state, seconds) {
-  const { trip, best } = state;
-  let gear = trip.pose.gear;
   let distance = 0;
-  for (const edge of best.edges) {
+  for (const edge of state.best.edges) {
     if (seconds <= 0) break;
-    if (gear && gear !== edge.sig) {
-      const shift = state.shift ?? steering.defaults.shift;
-      const remaining = Math.max(0, shift - trip.shiftElapsed);
-      const wait = Math.min(remaining, seconds);
-      trip.shiftElapsed += wait;
-      seconds -= wait;
-      if (seconds <= 0) break;
-    }
-
     const timing = steering.edgeTiming(state, edge);
     if (seconds < timing.time) {
-      const partial = partialDistance(edge.length, timing.seconds, seconds);
-      if (partial > DISTANCE_EPSILON) {
-        distance += partial;
-        trip.shiftElapsed = 0;
-      }
+      distance += partialDistance(edge.length, timing.seconds, seconds);
       break;
     }
-    trip.shiftElapsed = 0;
     distance += edge.length;
     seconds -= timing.time;
-    gear = edge.sig;
   }
-  const result = consumeRoute(state, distance);
-  // A failed split may have stopped us before the predicted gear change.
-  if (!result.tail) trip.shiftElapsed = 0;
-  return result;
+  return consumeRoute(state, distance);
 }
 
 // Only consume a collision-checked incumbent. A new choice starts at zero

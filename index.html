@@ -61,14 +61,14 @@
    Plots
   </button>
   <div class="map-rocker" role="group" aria-label="Map size">
-   <button type="button" id="map-decrease" aria-label="Decrease map size" aria-describedby="map-size">
+   <button type="button" id="map-decrease" aria-label="Decrease map size" aria-describedby="map-size" disabled>
     <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 6.5l7 7 7-7"/></svg>
    </button>
    <button type="button" id="map-increase" aria-label="Increase map size" aria-describedby="map-size">
     <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 13.5l7-7 7 7"/></svg>
    </button>
    <span aria-hidden="true">Map size</span>
-   <span id="map-size" hidden>96 × 134.4 m</span>
+   <span id="map-size" hidden>24 × 33.6 m</span>
   </div>
   <button type="button" id="settings-toggle" aria-label="Planner settings" aria-haspopup="dialog" aria-controls="settings" title="Planner settings">
    <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -88,8 +88,8 @@
    <h3>Maze</h3>
    <div class="control">
     <label for="goal-count">Goals per maze</label>
-    <output id="goal-count-v" for="goal-count">8</output>
-    <input id="goal-count" class="config-range" type="range" min="1" max="16" step="1" value="8" aria-describedby="goal-count-help">
+    <output id="goal-count-v" for="goal-count">1</output>
+    <input id="goal-count" class="config-range" type="range" min="1" max="16" step="1" value="1" aria-describedby="goal-count-help">
    </div>
    <p id="goal-count-help">The circled arrow shows the current goal. Changing the count starts a new maze.</p>
    <div class="switches">
@@ -150,9 +150,9 @@
   </section>
   <section>
    <h3>Gear changes</h3>
-   <p>Each change of direction adds a fixed delay. The first gear is free.</p>
+   <p>Each shift adds a fixed cost to the route. The first gear is free. Playback skips shift delays.</p>
     <div class="control">
-     <label for="shift-time">Time per shift</label>
+     <label for="shift-time">Cost per shift</label>
      <output id="shift-time-v" for="shift-time"></output>
      <input id="shift-time" class="config-range" type="range">
     </div>

@@ -10,6 +10,7 @@ import { chooseNextGoal } from './goalSelection.js';
 import { applyPointer } from './gestures.js';
 import { syncReverseTree, resetTrip, resetPair, swapForests } from './pair.js';
 import { considerRoute, applyCosts } from './routes.js';
+import { seedFromGrid } from './seeding.js';
 import { moveTreeEndpoints, repriceTree } from './treeLifecycle.js';
 import { applyWalls } from './wallChanges.js';
 import { hasNextGoal, installPoses, startTrip, targetPose } from './waypoints.js';
@@ -142,6 +143,10 @@ export function applyEdits(state, reset) {
     applyCosts(state.reverse, state);
     repriceTree(state);
     repriceTree(state.reverse);
+    // Revisit alternatives pruned under the old prices before driving
+    // the first interval of a newly expensive route.
+    if (state.guide) state.guide.attempt = undefined;
+    seedFromGrid(state);
   }
   return changed || limitsChanged || reset;
 }

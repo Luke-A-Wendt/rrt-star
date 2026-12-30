@@ -82,6 +82,8 @@ function setupContents(panel) {
 }
 
 function setupWallDemo(input) {
+  const wallY = Number(document.getElementById('parallel-wall').getAttribute('y'));
+  const unitsPerMetre = 26;
   const set = (id, text) => { document.getElementById(id).textContent = text; };
   function update() {
     const gap = Number(input.value);
@@ -89,12 +91,11 @@ function setupWallDemo(input) {
     const label = gap.toFixed(2) + ' m';
     input.setAttribute('aria-valuetext', label);
     set('distance-value', label);
-    // The diagram uses 80 SVG units per metre for both axes.
-    const y = 193 - 80 * gap;
+    const y = wallY - unitsPerMetre * gap;
     document.getElementById('wall-path').setAttribute('transform', 'translate(0 ' + y + ')');
-    document.getElementById('measure').setAttribute('d', 'M34 ' + y + 'h12M40 ' + y + 'V193M34 193h12');
+    document.getElementById('measure').setAttribute('d', `M34 ${y}h12M40 ${y}V${wallY}M34 ${wallY}h12`);
     const dimension = document.getElementById('measure-label');
-    dimension.setAttribute('transform', 'translate(24 ' + ((193 + y) / 2) + ') rotate(-90)');
+    dimension.setAttribute('transform', 'translate(24 ' + ((wallY + y) / 2) + ') rotate(-90)');
     dimension.textContent = label;
     set('limiter', result?.limiter ?? 'Blocked');
     set('speed-value', result ? result.speed.toFixed(2) + ' m/s' : '—');

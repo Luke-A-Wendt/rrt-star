@@ -76,8 +76,7 @@ export function advanceTrip(state) {
     trip.arrived = true;
     return;
   }
-  // Playback scales the simulation clock, including shift waits, without
-  // changing the speed limits used by the planner to compare trajectories.
+  // Playback scales motion time while the planner still charges for shifts.
   const playback = state.options?.drive?.playback ?? SIMULATION.playbackRate * (state.scale ?? 1);
   const seconds = state.dt * playback;
   const { steps, tail } = consumeTime(state, seconds);

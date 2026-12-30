@@ -63,6 +63,8 @@ export function expireCuts(tree) {
   }
   if (!tree.cuts.length && tree.retry) {
     tree.retry = false;
+    // The last cut may have excluded the preferred turnaround.
+    if (tree.guide) tree.guide.attempt = undefined;
     queueGoalChecks(tree);
   }
 }
