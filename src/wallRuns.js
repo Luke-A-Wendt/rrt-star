@@ -1,5 +1,3 @@
-import { WALL_GRID } from './settings.js';
-
 // Consecutive closed faces on the same grid line form a continuous wall.
 // Around a doorway the grid line marks the inside face of the corridor.
 export function wallRuns({ cols, segments, mask, xLines, yLines, halls, corridors }) {
@@ -8,8 +6,12 @@ export function wallRuns({ cols, segments, mask, xLines, yLines, halls, corridor
   for (const { x, y, X, Y } of corridors) {
     // Include T junctions along the entire rail. Their end caps
     // must also stay out of the clear strip between the doorways.
-    for (let u = x; u <= X; u += WALL_GRID) {
-      for (let v = y; v <= Y; v += WALL_GRID) jambs.add(u + ',' + v);
+    // Look up grid indices so fractional spacing never breaks a corner
+    // comparison through repeated floating-point additions.
+    for (let i = xLines.indexOf(x); xLines[i] <= X; i++) {
+      for (let j = yLines.indexOf(y); yLines[j] <= Y; j++) {
+        jambs.add(xLines[i] + ',' + yLines[j]);
+      }
     }
   }
   for (let i = 0; i < segments.length; i++) {

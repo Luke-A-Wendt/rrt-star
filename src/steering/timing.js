@@ -1,8 +1,12 @@
-// All five moving limits are speeds. Using the reciprocal (seconds per
+// The moving limits are speeds. Using the reciprocal (seconds per
 // metre) avoids division by zero on straight lines and lets us integrate
 // travel time directly. The greatest pace is the lowest permitted speed.
-import { defaults, signCost, curvature, rate, interiorExtrema } from './curve.js';
-import { proximity } from './clearance.js';
+import { hasBody } from '../vehicles.js';
+import { defaults, signCost, curvature, rate, heading, interiorExtrema } from './curve.js';
+import { proximity, wallPenalty } from './clearance.js';
+import { vehicleClearance } from './vehicleSweep.js';
+import { motorInterval, motorPace, motorProfile } from './motor.js';
+import { LIMITS } from '../settings.js';
 
 const { max, floor } = Math;
 const timings = new WeakMap();
@@ -16,8 +20,13 @@ function steeringPace(edge, t, curveFactor, rateFactor) {
 export function speedAt(state, edge, t, x, y) {
   const curve = (state.curveCost ?? defaults.curveCost) / (state.a * state.a);
   const change = (state.rateCost ?? defaults.rateCost) / (state.b * state.b);
-  const wall = (state.slow ?? defaults.slow) * proximity(state, x, y);
-  return 1 / max(signCost(edge.sig, state), steeringPace(edge, t, curve, change), wall);
+  const penalty = hasBody(state)
+    ? wallPenalty(vehicleClearance(state, x, y, heading(edge, t), curvature(edge, t)) - (state.clearance ?? LIMITS.wallClearance))
+    : proximity(state, x, y);
+  const wall = (state.slow ?? defaults.slow) * penalty;
+  const motor = motorProfile(state.vehicle);
+  const drive = motor ? motorPace(motor, curvature(edge,t), rate(edge,t)) : 0;
+  return 1 / max(signCost(edge.sig, state), steeringPace(edge, t, curve, change), wall, drive);
 }
 
 // Each chord covers an equal arc length. Hold the most restrictive pace
@@ -29,8 +38,9 @@ export function edgeTiming(state, edge) {
   const change = (state.rateCost ?? defaults.rateCost) / (state.b * state.b);
   const wall = state.slow ?? defaults.slow;
   const peaks = edge.wallPeaks;
+  const motor = motorProfile(state.vehicle);
   const cached = timings.get(edge);
-  if (cached && cached.gear === gear && cached.curve === curve && cached.change === change &&
+  if (cached && cached.motor === motor && cached.gear === gear && cached.curve === curve && cached.change === change &&
       cached.wall === wall && cached.peaks === peaks) return cached;
 
   const count = peaks.length;
@@ -39,7 +49,8 @@ export function edgeTiming(state, edge) {
   let before = steeringPace(edge, 0, curve, change);
   for (let i = 0; i < count; i++) {
     const after = steeringPace(edge, (i + 1) / count, curve, change);
-    seconds[i] = ds * max(gear, wall * peaks[i], before, after);
+    const drive = motor ? motorInterval(motor, edge, i / count, (i + 1) / count) : 0;
+    seconds[i] = ds * max(gear, wall * peaks[i], before, after, drive);
     before = after;
   }
   interiorExtrema(edge, t => {
@@ -52,7 +63,7 @@ export function edgeTiming(state, edge) {
   let time = edge.length * gear;
   const floorTime = ds * gear;
   for (let i = 0; i < count; i++) time += seconds[i] - floorTime;
-  const result = { time, seconds, gear, curve, change, wall, peaks };
+  const result = { time, seconds, gear, curve, change, wall, peaks, motor };
   timings.set(edge, result);
   return result;
 }

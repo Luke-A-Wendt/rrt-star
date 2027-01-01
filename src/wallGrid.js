@@ -1,10 +1,11 @@
 // Grid connectivity, snapshots and random layout generation.
 
 import { carve, connect } from './courseLayout.js';
+import { obstacleGrid } from './driveMaps.js';
 import { paddedWall as padded } from './angledClearance.js';
 import { clearCellAt } from './guideCells.js';
 import { buildWalls, layoutOf } from './metricWalls.js';
-import { LIMITS, WALL_INSET } from './settings.js';
+import { LIMITS, WALL_GRID, WALL_INSET } from './settings.js';
 import { distances } from './driveGuide.js';
 import { steering } from './steering.js';
 
@@ -34,14 +35,21 @@ function blockedLinks(board, { segments, samples }, extras, clearance) {
     +!steering.clear(world, ...samples[a], ...samples[b], 0));
 }
 
-export function gridFor(board, walls, clearance = LIMITS.wallClearance) {
-  if (walls === board.walls) return board.lattice;
+// A manually supplied layout may have no generated walls at all.
+function emptyGrid(board) {
+  const grid = obstacleGrid(board, board.pitch ?? WALL_GRID);
+  return { ...grid, mask: new Uint8Array(grid.segments.length),
+    halls: new Uint8Array(grid.samples.length), corridors: [] };
+}
+
+export function gridFor(board, walls = board.walls ?? [], clearance = LIMITS.wallClearance) {
+  if (walls === board.walls && board.lattice) return board.lattice;
   const saved = snapshots.get(walls);
   if (saved?.board === board && (saved.r === clearance || !saved.grid.extras?.length)) return saved.grid;
   // Recover connectivity after an edit. Removing a long wall reopens
   // every lane it crossed. Hand-drawn walls are tested independently.
   const source = layoutOf(walls.find(layoutOf));
-  const grid = source ?? { ...board.lattice, wallRuns: [] };
+  const grid = source ?? { ...(board.lattice ?? emptyGrid(board)), wallRuns: [] };
   const present = new Set(walls);
   const wallRuns = grid.wallRuns.filter(run => present.has(run.rect));
   const mask = new Uint8Array(grid.mask.length);
@@ -75,27 +83,32 @@ export function validateEdit(board, walls, state) {
     walls: walls.map(rect => padded(rect, clearance)),
     limits: state.limits
   };
-  return reachable(board, gridFor(board, walls, clearance), world, state.waypoints ?? state.poses, state.trip?.pose) || 'Keep a clear route between the arrow and all poses.';
+  return reachable(board, gridFor(board, walls, clearance), world, state.waypoints ?? state.poses, state.trip?.pose) || 'Keep a clear route from the driver to every goal.';
 }
 
-// Keep custom edits but regenerate the walls on the 4 m grid.
-export function randomWalls(board, current = board.walls, random = Math.random, clearance = LIMITS.wallClearance) {
-  const old = gridFor(board, current, clearance);
-  const { segments, extras, blocked } = old;
-  // The lane centres stay fixed, so hand-drawn walls block the same
-  // crossings after the maze is regenerated.
-  const { mask, halls, corridors } = carve(old, random, { blocked });
-  const grid = connect({ ...board.lattice, halls, corridors }, mask, blocked, extras);
+// Reuse the grid geometry when its spacing and dimensions match. User
+// walls stay in world coordinates, so a new grid must retest crossings.
+export function randomWalls(board, current = board.walls ?? [], random = Math.random, clearance = LIMITS.wallClearance, pitch = board.pitch) {
+  if (pitch === undefined && !board.lattice) pitch = WALL_GRID;
+  const old = pitch !== undefined && !current.some(layoutOf) ? null : gridFor(board, current, clearance);
+  const sameGrid = old?.pitch === pitch && (pitch === undefined ||
+    old.xLines.at(-1) === board.width && old.yLines.at(-1) === board.height);
+  const layout = sameGrid ? old : pitch === undefined ? board.lattice : obstacleGrid(board, pitch);
+  const extras = old ? old.extras ?? [] : current;
+  const blocked = sameGrid ? old.blocked : blockedLinks(board, layout, extras, clearance);
+  const { mask, halls, corridors } = carve(layout, random, { blocked });
+  const grid = connect({ ...layout, halls, corridors }, mask, blocked, extras);
   const walls = buildWalls(board, grid);
   let available = 0, changed = 0, closed = 0;
-  for (let i = 0; i < segments.length; i++) {
+  for (let i = 0; i < mask.length; i++) {
     if (blocked?.[i]) continue;
     available++;
-    if (old.mask[i] !== grid.mask[i]) changed++;
-    if (grid.mask[i]) closed++;
+    if (sameGrid && old.mask[i] !== mask[i]) changed++;
+    if (mask[i]) closed++;
   }
-  if (!available || closed < available * MIN_WALL_FRACTION || changed < available * MIN_CHANGED_FRACTION) return null;
-  if (extras) walls.push(...extras);
+  if (!available || closed < available * MIN_WALL_FRACTION ||
+      sameGrid && changed < available * MIN_CHANGED_FRACTION) return null;
+  walls.push(...extras);
   snapshots.set(walls, { board, grid, r: clearance });
   return walls;
 }

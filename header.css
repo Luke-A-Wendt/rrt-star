@@ -54,6 +54,11 @@
   outline: 3px solid #097acd;
   outline-offset: 3px;
 }
+
+.masthead nav:has(.vehicle-selector) {
+  gap: clamp(8px,3vw,24px);
+}
+
 @media (max-width: 600px) {
   :root { --bar-height: 54px; }
   .masthead a { font-size: 1.4rem; }
@@ -61,4 +66,8 @@
 @media (max-height: 485px) {
   :root { --bar-height: 40px; }
   .masthead a { min-height: 34px; font-size: 1.2rem; }
+}
+@media (max-width: 349px) {
+  .masthead:has(.vehicle-selector) { --gutter: 10px; }
+  .masthead nav:has(.vehicle-selector) a { font-size: 1.1rem; }
 }

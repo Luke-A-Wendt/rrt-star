@@ -1,59 +1,46 @@
-// Motion is drawn from the driver's recorded history. A standalone route
-// preview has no driver and must reconstruct only the traveled prefix.
-import {DEFAULT_PPM, VIEW_HEIGHT, SIMULATION, COSTS} from '../settings.js';
+import {defaultPlayback} from '../driveMaps.js';
+import {DEFAULT_PPM, VIEW_HEIGHT, COSTS} from '../settings.js';
 import {steering} from '../steering.js';
-import {black, disc, orangeInk} from './canvas.js';
-import {TrailStroke} from './trailStroke.js';
+import {DRIVEN_INK, PLANNED_INK, TrailStroke} from './trailStroke.js';
 
-const PREVIEW_METERS_PER_SECOND = SIMULATION.playbackRate / COSTS.forwardCost;
-
-const DOT_RADIUS = 10; // logical pixels at overview scale
-
-// Index 0 is the original departure. Each intermediate arrival becomes
-// another departure when the planner advances to the next goal.
-export function drawLegStarts(ctx, state) {
-  if (!state.trip) return;
-  const poses = state.waypoints ?? state.poses;
-  const ppm = state.ppm ?? DEFAULT_PPM;
-  const zoom = state.view?.zoom ?? 1;
-  const count = state.goalIndex ?? 1;
-  for (let i = 0; i < count; i++) {
-    const x = poses[i].x * ppm;
-    const y = VIEW_HEIGHT - poses[i].y * ppm;
-    disc(ctx, x, y, (DOT_RADIUS + 3) / zoom, black);
-    disc(ctx, x, y, DOT_RADIUS / zoom, orangeInk);
-  }
+function mapPen(ctx, {view, scale = 1}, x, y, ink) {
+  const weight = view?.focus ? 1 / view.zoom : Math.min(1, 10 / scale);
+  return new TrailStroke(ctx, weight * ink.weight, x, y, ink);
 }
 
-function appendPreview(stroke, edges, point) {
-  for (let i = 0; i <= point.index; i++) {
+// The live planner trims the first edge at the driver. A looping preview
+// keeps the full route, so start at the next sample beyond its marker.
+export function drawOptimalPath(ctx, state, point) {
+  if (!point?.edge || state.invalid || state.trip?.arrived) return;
+  const {edges} = state.best;
+  ctx.save();
+  const pen = mapPen(ctx, state, point.x, point.y, PLANNED_INK);
+  for (let i = point.index; i < edges.length; i++) {
     const {path, sig} = edges[i];
     const segments = path.length / 2 - 1;
-    const end = i === point.index ? Math.floor(point.fraction * segments) : segments;
-    for (let j = 2; j <= 2 * end; j += 2) stroke.add(path[j], path[j + 1], sig);
+    const start = i === point.index ? Math.floor(point.fraction * segments) : 0;
+    for (let j = 2 * (start + 1); j < path.length; j += 2) {
+      pen.add(path[j], path[j + 1], sig);
+    }
   }
+  pen.flush();
+  ctx.restore();
 }
 
-export function drawTrail(ctx, state, point, weight) {
-  const {trip, best, ppm = DEFAULT_PPM} = state;
-  const trail = trip?.trail;
-  // Trip samples are in meters. Edge paths already contain canvas positions.
-  const start = trail ? trail[0] : best.edges[0].path;
-  const x = trail ? start.x * ppm : start[0];
-  const y = trail ? VIEW_HEIGHT - start.y * ppm : start[1];
+// The recorded trail spans every completed leg and ends at the driver's
+// reference point. A plan can be replaced without changing any of it.
+export function drawDrivenPath(ctx, state) {
+  const trail = state.trip?.trail;
+  if (!trail || trail.length < 2) return;
+  const {ppm = DEFAULT_PPM} = state;
+  const start = trail[0];
   ctx.save();
-  const stroke = new TrailStroke(ctx, weight, x, y);
-  if (trail) {
-    for (let i = 1; i < trail.length; i++) {
-      const sample = trail[i];
-      stroke.add(sample.x * ppm, VIEW_HEIGHT - sample.y * ppm, sample.gear);
-    }
-  } else {
-    appendPreview(stroke, best.edges, point);
+  const pen = mapPen(ctx, state, start.x * ppm, VIEW_HEIGHT - start.y * ppm, DRIVEN_INK);
+  for (let i = 1; i < trail.length; i++) {
+    const {x, y, gear} = trail[i];
+    pen.add(x * ppm, VIEW_HEIGHT - y * ppm, gear);
   }
-  // The driver may be between samples, even inside the last reverse edge.
-  stroke.add(point.x, point.y, point.gear);
-  stroke.flush();
+  pen.flush();
   ctx.restore();
 }
 
@@ -61,34 +48,42 @@ export function marker(state) {
   const {best} = state;
   if (state.trip) {
     // An edit can replace every future edge without moving the driver.
-    const {x, y, h, gear} = state.trip.pose;
+    const {pose, rate, signedDistance} = state.trip;
+    const {x, y, h, k, gear} = pose;
     const ppm = state.ppm ?? DEFAULT_PPM;
-    return {x: x * ppm, y: VIEW_HEIGHT - y * ppm, h, gear, edge: best?.edges[0], index: 0, fraction: 0};
+    return {
+      x: x * ppm, y: VIEW_HEIGHT - y * ppm, h, k, rate, gear, signedDistance,
+      edge: best?.edges[0], index: 0, fraction: 0,
+    };
   }
 
   if (!best?.edges.length) return null;
   const total = best.forward + best.reverse;
   if (!(total > 0)) return null;
-  const previewSpeed = PREVIEW_METERS_PER_SECOND * (state.scale ?? 1);
+  const previewSpeed = defaultPlayback(state.map) / COSTS.forwardCost;
   const elapsed = state.playbackTime ?? (state.t - (state.pathStart ?? 0));
   const distance = (Math.max(0, elapsed) * previewSpeed) % total;
   return pointOnRoute(best, distance);
 }
 
-// Distance is unsigned in meters. The gear comes from the sampled edge.
+// Preview playback advances by unsigned distance. Signed travel counts
+// forward metres positively and reverse metres negatively.
 export function pointOnRoute(best, distance) {
+  let signedDistance = 0;
   for (let i = 0; i < best.edges.length; i++) {
     const edge = best.edges[i];
     if (distance >= edge.length && i < best.edges.length - 1) {
+      signedDistance += edge.sig * edge.length;
       distance -= edge.length;
       continue;
     }
-    return onEdge(edge, i, Math.min(1, distance / edge.length));
+    const remaining = Math.min(distance, edge.length);
+    return onEdge(edge, i, edge.length ? remaining / edge.length : 1, signedDistance + edge.sig * remaining);
   }
   return null;
 }
 
-function onEdge(edge, index, fraction) {
+function onEdge(edge, index, fraction, signedDistance) {
   const path = edge.path;
   const segments = path.length / 2 - 1;
   const position = fraction * segments;
@@ -97,5 +92,8 @@ function onEdge(edge, index, fraction) {
   const k = 2 * segment;
   const x = path[k] + t * (path[k + 2] - path[k]);
   const y = path[k + 1] + t * (path[k + 3] - path[k + 1]);
-  return {x, y, h: steering.heading(edge, fraction), gear: edge.sig, edge, index, fraction};
+  return {
+    x, y, h: steering.heading(edge, fraction), k: steering.curvature(edge, fraction),
+    rate: steering.rate(edge, fraction), gear: edge.sig, edge, index, fraction, signedDistance,
+  };
 }

@@ -1,6 +1,7 @@
 // Hit-test at the start of a gesture. A drag keeps its original role even
 // if the pointer later crosses another marker or leaves the map.
 
+import { goalEditable, poseRing, hitPoseRing } from '../render/goalHandle.js';
 import { waypointGeometry } from '../render/endpoints.js';
 import { INTERACTION, LIMITS, VIEW_HEIGHT, BASE_WIDTH, BASE_HEIGHT } from '../settings.js';
 import { driverPose } from './waypoints.js';
@@ -10,26 +11,25 @@ import { DEG_TO_RAD, clamp } from './geometry.js';
 
 const { hypot, round, atan2 } = Math;
 
-function pickGesture(state, pointer, down) {
-  const zoom = state.view?.zoom ?? 1;
-  let best = INTERACTION.markerRadius / zoom;
-  let target;
-  // Only the two visible arrows accept drags. All other positions,
+function pickTarget(state, down) {
+  let best, target;
+  // Only the driver and visible goal accept drags. All other positions,
   // including past and upcoming goals, remain available for cuts.
   const poses = state.waypoints ?? state.poses;
   const goal = state.goalIndex ?? 1;
   const order = state.selected === 0 ? [0, goal] : [goal, 0];
   for (const index of order) {
+    if (index === goal && !goalEditable(state)) continue;
     const pose = index === 0 && state.trip ? driverPose(state) : poses[index];
     const pivot = waypointGeometry(state, index);
-    const center = hypot(down.x - pivot.x, down.y - pivot.y);
-    const arrow = hypot(down.x - pivot.arrow.x, down.y - pivot.arrow.y);
-
-    // The centre moves the arrow or goal. Its tip rotates the heading.
-    const rotate = !state.fixedHeading && center > pivot.radius && arrow < center;
-    const distance = rotate ? arrow : center;
-    if (distance >= best || distance > 22 * pivot.size) continue;
-    best = distance;
+    // A parked driver shares the editable goal's single circle. In
+    // automatic mode only the Point ring remains while waiting to shuffle.
+    if (index === 0 && state.trip?.arrived && (goalEditable(state) || pivot.boxes)) continue;
+    const hit = hitPoseRing(poseRing(state, pivot), down);
+    if (!hit || best && (best.priority > hit.priority ||
+        best.priority === hit.priority && best.distance <= hit.distance)) continue;
+    const rotate = hit.rotate && !state.fixedHeading;
+    best = hit;
     if (rotate) {
       const angle = atan2(pivot.y - down.y, down.x - pivot.x) / DEG_TO_RAD;
       target = {index, rotate, pivot, angleOffset: pose.h - angle};
@@ -41,12 +41,14 @@ function pickGesture(state, pointer, down) {
       };
     }
   }
-  return {
-    gesture: pointer.gesture,
-    last: down,
-    origin: down,
-    ...(target ?? {index: order[0], ox: 0, oy: 0, cut: !state.options?.drive?.place})
-  };
+  return target ?? {index: order[0], ox: 0, oy: 0, cut: !state.options?.drive?.place};
+}
+
+export function markerCursor(state, pointer) {
+  const target = state.drag ?? pickTarget(state, pointer);
+  if (target.cut) return 'crosshair';
+  if (state.drag) return 'grabbing';
+  return target.rotate ? 'grab' : 'move';
 }
 
 function cutStroke(state, pointer, drag, first) {
@@ -84,17 +86,20 @@ function moveMarker(state, pointer, drag) {
   const marker = (state.waypoints ?? state.poses)[drag.index];
   const driver = drag.index === 0 && Boolean(state.trip);
   state.selected = drag.index;
-  // Grabbing a moving arrow pauses it. Commit a new departure only once
+  // Keep both rotation thresholds inside the initial grab radius.
+  const zoom = state.view?.zoom ?? 1;
+  const grab = drag.rotate ? hypot(drag.origin.x - drag.pivot.x, drag.origin.y - drag.pivot.y) : Infinity;
+  // Grabbing a moving driver pauses it. Commit a new departure only once
   // the pointer moves, without snapping a tap back to the original start.
-  if (driver && !drag.moved) {
+  if (!drag.moved && (driver || !state.options?.drive?.place)) {
     const movement = hypot(pointer.x - drag.origin.x, pointer.y - drag.origin.y);
-    if (movement < 2 / (state.view?.zoom ?? 1)) return false;
+    if (movement < Math.min(2 / zoom, grab / 2)) return false;
   }
   const pose = driver ? driverPose(state) : marker;
   if (drag.rotate) {
     const x = pointer.x - drag.pivot.x;
     const y = drag.pivot.y - pointer.y;
-    if (hypot(x, y) > 5 / (state.view?.zoom ?? 1)) {
+    if (hypot(x, y) > Math.min(5 / zoom, grab / 2)) {
       const h = (round(atan2(y, x) / DEG_TO_RAD + drag.angleOffset) + 720) % 360;
       if (h !== pose.h) {
         pose.h = h;
@@ -127,7 +132,10 @@ export function applyPointer(state, pointer) {
     return false;
   }
   const first = !state.drag || state.drag.gesture !== pointer.gesture;
-  if (first) state.drag = pickGesture(state, pointer, pointer.origin || pointer);
+  if (first) {
+    const origin = pointer.origin || pointer;
+    state.drag = {gesture: pointer.gesture, last: origin, origin, ...pickTarget(state, origin)};
+  }
   const drag = state.drag;
   if (!drag.cut) return moveMarker(state, pointer, drag);
   cutStroke(state, pointer, drag, first);

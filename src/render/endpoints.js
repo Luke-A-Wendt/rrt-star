@@ -1,79 +1,105 @@
-// The same geometry drives painting and pointer selection for both arrows.
+// The same geometry drives painting and pointer selection for each vehicle.
 // Canvas y points down. Solver headings are radians, editable poses use degrees.
 import {DEFAULT_PPM, VIEW_HEIGHT, VIEW_WIDTH} from '../settings.js';
-import {black, orangeInk, disc, fill, halo, stroke} from './canvas.js';
+import {hasBody, noseIndex, vehicleBoxes} from '../vehicles.js';
+import {halo} from './canvas.js';
+import {poseRing} from './goalHandle.js';
 import {marker} from './motion.js';
+import {drawVehicle, DRIVER_INK, GOAL_INK} from './vehicles.js';
 
-const ARROW_SCALE = 1.15;
-const ARROW_TIP = 17;
-const GOAL_RADIUS_METERS = 0.5;
-const MIN_RING_RADIUS = 25; // logical pixels, just beyond the arrow tip
+const MIN_VEHICLE_PPM = 20; // common overview scale for all vehicles on large maps
 
-// Keep an outward-facing tip accessible at the edge of the overview without
-// changing the underlying pose. The follow camera can see beyond the board.
-function fitTip(value, offset, span, inset) {
-  if (offset < 0) return Math.max(value, inset - offset);
-  if (offset > 0) return Math.min(value, span - inset - offset);
-  return value;
+// Locate the Point marker’s visible heading grip in logical coordinates.
+export function handle(pose, ppm = DEFAULT_PPM, zoom = 1) {
+  const point = staticPoint({poses: [pose], ppm}, 0);
+  return poseRing({view: {zoom}}, point)?.grip;
 }
 
-export function arrowGeometry(point, zoom = 1) {
-  const {h} = point;
-  const size = ARROW_SCALE * (zoom > 1 ? 1.45 : 1) / zoom;
-  const dx = ARROW_TIP * size * Math.cos(h);
-  const dy = -ARROW_TIP * size * Math.sin(h);
-  const x = zoom > 1 ? point.x : fitTip(point.x, dx, VIEW_WIDTH, 3 * size);
-  const y = zoom > 1 ? point.y : fitTip(point.y, dy, VIEW_HEIGHT, 3 * size);
-  return {x, y, h, size, radius: 10 * size, arrow: {x: x + dx, y: y + dy}};
+// Project each oriented rectangle onto the world axes. The distances are
+// measured in metres from the reference axle, including articulated links.
+function footprintReach(vehicle, {h, k}) {
+  let left = 0, right = 0, up = 0, down = 0;
+  for (const {x, y, c, s, hx, hy} of vehicleBoxes(vehicle, 0, 0, h, k)) {
+    const dx = Math.abs(c) * hx + Math.abs(s) * hy;
+    const dy = Math.abs(s) * hx + Math.abs(c) * hy;
+    left = Math.max(left, dx - x);
+    right = Math.max(right, dx + x);
+    up = Math.max(up, dy + y);
+    down = Math.max(down, dy - y);
+  }
+  return {left, right, up, down};
 }
 
-export function markerGeometry(pose, ppm = DEFAULT_PPM, zoom = 1) {
-  return arrowGeometry({
-    x: pose.x * ppm,
-    y: VIEW_HEIGHT - pose.y * ppm,
-    h: pose.h * Math.PI / 180,
-  }, zoom);
+function vehicleScale(state) {
+  const ppm = state.ppm ?? DEFAULT_PPM;
+  // On fitted grids the vehicle must never appear to occupy the next
+  // corridor. Keep both silhouettes and their drag handles to scale.
+  if (state.lattice?.pitch || state.view?.focus || state.view?.zoom > 1 || ppm >= MIN_VEHICLE_PPM) return ppm;
+
+  // For a magnified overview icon, shrink both markers together near a
+  // boundary. Their axles and pointer handles stay at the true map poses.
+  const driver = marker(state) ?? staticPoint(state, 0);
+  const goal = staticPoint(state, 1);
+  let scale = MIN_VEHICLE_PPM;
+  for (const point of [driver, goal]) {
+    const {left, right, up, down} = footprintReach(state.vehicle, point);
+    scale = Math.min(scale, point.x / left, (VIEW_WIDTH - point.x) / right,
+      point.y / up, (VIEW_HEIGHT - point.y) / down);
+  }
+  return Math.max(ppm, scale);
 }
 
-export function handle(pose, ppm, zoom) {
-  return markerGeometry(pose, ppm, zoom).arrow;
+// The cab pivots with curvature. Build the nose handle and body hit regions
+// from the same local boxes used by the planner, scaled only for display.
+function bodyGeometry(state, point) {
+  const {x, y, h, k, ppm} = point;
+  const boxes = vehicleBoxes(state.vehicle, 0, 0, h, k);
+  const front = boxes[noseIndex(state.vehicle)];
+  const arrow = {
+    x: x + (front.x + front.c * front.hx) * ppm,
+    y: y - (front.y + front.s * front.hx) * ppm,
+  };
+  return {...point, boxes, front, arrow};
+}
+
+// The target and its drag handles always describe the straight arrival pose.
+function staticPoint(state, index) {
+  const pose = state.poses[index];
+  const ppm = state.ppm ?? DEFAULT_PPM;
+  return {
+    x: pose.x * ppm, y: VIEW_HEIGHT - pose.y * ppm, h: pose.h * Math.PI / 180,
+    k: index === 0 ? pose.k ?? 0 : 0, rate: 0,
+  };
+}
+
+// A moving preview can be between waypoints. Project its live state
+// once for both the vehicle artwork and its reference marker.
+export function displayPose(state, point) {
+  if (hasBody(state)) return {...point, ppm:vehicleScale(state)};
+  const {x, y, h} = point;
+  return {x, y, h};
 }
 
 export function waypointGeometry(state, index) {
-  const zoom = state.view?.zoom ?? 1;
-  if (index === 0) {
-    return state.trip ? arrowGeometry(marker(state), zoom) : markerGeometry(state.poses[0], state.ppm, zoom);
+  if (index !== 0 && index !== (state.goalIndex ?? 1)) return null;
+  const point = index === 0 && state.trip ? marker(state) : staticPoint(state, index === 0 ? 0 : 1);
+  const pose = displayPose(state, point);
+  return hasBody(state) ? bodyGeometry(state, pose) : pose;
+}
+
+function drawBody(ctx, state, point, target) {
+  const ppm = point.ppm ?? vehicleScale(state);
+  // Draw attention to small markers without enlarging their footprints.
+  if (ppm < 12 && !state.view?.focus && state.lattice?.pitch) {
+    halo(ctx, point.x, point.y, 30, target ? GOAL_INK : DRIVER_INK);
   }
-  if (index !== (state.goalIndex ?? 1)) return null;
-  return markerGeometry(state.poses[1], state.ppm, zoom);
+  drawVehicle(ctx, state.vehicle, point, ppm, point.x, point.y, target);
 }
 
-export function drawGoal(ctx, state) {
-  const goal = waypointGeometry(state, state.goalIndex ?? 1);
-  const zoom = state.view?.zoom ?? 1;
-  const ppm = state.ppm ?? DEFAULT_PPM;
-  // The arrow stays readable as maps grow, so keep the ring outside it.
-  const radius = Math.max(GOAL_RADIUS_METERS * ppm, MIN_RING_RADIUS / zoom);
-  drawArrow(ctx, goal);
-  disc(ctx, goal.x, goal.y, radius, black, 6 / zoom);
-  disc(ctx, goal.x, goal.y, radius, orangeInk, 3 / zoom);
+export function drawGoal(ctx, state, goal) {
+  if (hasBody(state)) drawBody(ctx, state, goal, true);
 }
 
-export function drawArrow(ctx, {x, y, h, size}) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.rotate(-h);
-  ctx.scale(size, size);
-  halo(ctx, 0, 0, 35, orangeInk);
-  ctx.beginPath();
-  ctx.moveTo(ARROW_TIP, 0);
-  ctx.lineTo(-12, -12);
-  ctx.lineTo(-8, 0);
-  ctx.lineTo(-12, 12);
-  ctx.closePath();
-  ctx.lineJoin = 'round';
-  stroke(ctx, black, 10);
-  stroke(ctx, orangeInk, 3);
-  fill(ctx, orangeInk);
-  ctx.restore();
+export function drawDriver(ctx, state, point) {
+  if (hasBody(state)) drawBody(ctx, state, point, false);
 }

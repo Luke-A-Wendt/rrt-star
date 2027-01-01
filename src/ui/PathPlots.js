@@ -17,7 +17,7 @@ export class PathPlots {
 
     this.toggle.onclick = () => this.setOpen(!this.open);
     document.addEventListener('keydown', event => {
-      if (this.open && event.key === 'Escape') this.setOpen(false);
+      if (this.open && event.key === 'Escape' && !event.target?.closest?.('dialog')) this.setOpen(false);
     });
     this.bindNavigation();
   }

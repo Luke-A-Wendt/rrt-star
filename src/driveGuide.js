@@ -7,8 +7,8 @@ import { driveMaps } from './driveMaps.js';
 // Uniform edge weights make the FIFO queue a Dijkstra priority queue:
 // each distance is settled before the next larger one can be popped.
 export function distances(links, index) {
-  const dist = new Int16Array(links.length).fill(-1);
-  const queue = new Int16Array(links.length);
+  const dist = new Int32Array(links.length).fill(-1);
+  const queue = new Int32Array(links.length);
   let tail = 1;
   queue[0] = index;
   dist[index] = 0;

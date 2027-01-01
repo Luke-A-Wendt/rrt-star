@@ -1,6 +1,6 @@
-// Map order is also the order of the size button. All scales use the same
-// physical grid. IDs are kept stable for bookmarks and saved scenarios.
-import { BASE_WIDTH, BASE_HEIGHT, DEFAULT_PPM, WALL_GRID, WALL_THICKNESS } from './settings.js';
+// Map order is also the order of the size button. Dimensions here
+// are for Point at its default grid spacing.
+import { BASE_WIDTH, BASE_HEIGHT, DEFAULT_PPM, SIMULATION, WALL_GRID, WALL_THICKNESS, WALL_INSET } from './settings.js';
 import { laneCentres } from './guideLayout.js';
 import { seededRandom } from './seededRandom.js';
 import { carve, connect } from './courseLayout.js';
@@ -15,24 +15,36 @@ const round = metres => Math.round(metres * 100) / 100;
 
 // These rectangles are tap targets for the optional manual editor.
 // Generated barriers use only the connectivity of the faces.
-function segment(x, y, vertical, a, b, width, height) {
-  const line = [x, y, x + (vertical ? 0 : 1), y + (vertical ? 1 : 0)]
-    .map(cell => Math.round(cell * pitch));
-  const rect = wallRect({ width, height }, ...line);
+function segment(board, grid, x, y, vertical, a, b) {
+  const { xLines, yLines } = grid;
+  const rect = wallRect(board, xLines[x], yLines[y],
+    xLines[vertical ? x : x + 1], yLines[vertical ? y + 1 : y]);
   const key = (vertical ? 'v' : 'h') + x + ',' + y;
   return { a, b, rect, key };
 }
 
-function buildGrid(cols, rows, width, height) {
+// Use the selected spacing on both axes. Center the lattice in the
+// fixed frame. Any fractional remainder belongs at the perimeter.
+export function obstacleGrid(board, spacing) {
+  const { width, height } = board;
+  const stock = spacing === undefined;
+  const step = spacing ?? pitch;
+  if (!Number.isFinite(step) || step <= 0) throw new RangeError('Invalid obstacle pitch');
+  // On fine grids, leave room for the thicker perimeter at both ends.
+  const inset = !stock && step < 2 * (WALL_INSET + 1) ? WALL_INSET - thickness / 2 : 0;
+  const count = span => Math.max(1, Math.floor((span - 2 * inset) / step + 1e-9));
+  const cols = count(width), rows = count(height);
   const segments = [];
+  const grid = { cols, rows, dx:step, dy:step, origin:0, pitch:spacing, segments,
+    ...laneCentres({ cols, rows, dx:step, dy:step, frame:stock ? null : board }) };
   for (let y = 0; y < rows; y++) {
     for (let x = 0; x < cols; x++) {
       const cell = x + y * cols;
-      if (x) segments.push(segment(x, y, true, cell - 1, cell, width, height));
-      if (y) segments.push(segment(x, y, false, cell - cols, cell, width, height));
+      if (x) segments.push(segment(board, grid, x, y, true, cell - 1, cell));
+      if (y) segments.push(segment(board, grid, x, y, false, cell - cols, cell));
     }
   }
-  return segments;
+  return grid;
 }
 
 function initialPoses(scale, samples, start, goal) {
@@ -48,21 +60,16 @@ function initialPoses(scale, samples, start, goal) {
 function boardFor(scale) {
   const width = BASE_WIDTH * scale;
   const height = round(BASE_HEIGHT * scale);
-  const cols = Math.floor(width / pitch);
-  const rows = Math.floor(height / pitch);
-  const segments = buildGrid(cols, rows, width, height);
+  const layout = obstacleGrid({ width, height });
+  const { cols, rows, samples } = layout;
   const inset = Math.floor(scale / 4);
   const start = inset + inset * cols;
   const goal = cols * rows - 1 - start;
-  const grid = { cols, rows, origin: 0, dx: pitch, dy: pitch, segments };
   const random = seededRandom(LAYOUT_SEEDS[scale]);
-  const lanes = laneCentres(grid);
-  const { samples } = lanes;
   const poses = initialPoses(scale, samples, start, goal);
-  const layout = { ...grid, ...lanes };
   const { mask, halls, corridors } = carve(layout, random, { start, goal });
   const lattice = connect({ ...layout, halls, corridors }, mask);
-  // Size labels and bookmarks need only the dimensions. Generate the
+  // Map size previews need only the dimensions. Generate the
   // walls and the matching passage graph together on first use.
   let walls;
   function generate() {
@@ -78,6 +85,12 @@ function boardFor(scale) {
 }
 
 export const driveMaps = Object.fromEntries(MAP_KEYS.map((key, i) => [key, boardFor(2 ** i)]));
+
+// The map level sets the automatic clock for every vehicle.
+export function defaultPlayback(map) {
+  return SIMULATION.playbackRate * (driveMaps[map]?.scale ?? 1);
+}
+
 export const mapTitles = Object.fromEntries(MAP_KEYS.map(key => {
   const { width, height } = driveMaps[key];
   return [key, width + ' × ' + height + ' m'];

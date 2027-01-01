@@ -2,6 +2,7 @@
 // regardless of its physical resolution or the number of meters on screen.
 export const blueInk = '#45adff';
 export const orangeInk = '#ff8b29';
+export const wallInk = '#909090';
 export const white = '#ffffff';
 export const black = '#0a0a0a';
 export const background = black;

@@ -1,9 +1,12 @@
-// The map and all three charts share a pen. The caller converts logical
-// map widths to its drawing units and saves/restores the canvas state.
-import { blueInk, orangeInk, stroke } from './canvas.js';
+// The map and three plots share a pen. The caller sets the scale and
+// saves/restores the canvas state.
+import { blueInk, stroke } from './canvas.js';
 
-const MAP_INK = { outline: '#060606e6', rim: '#e97f25', core: orangeInk };
 export const PLOT_INK = { rim: '#3f9fea', core: blueInk };
+const MAP_INK = { ...PLOT_INK, outline: '#060606e6' };
+export const PLANNED_INK = { ...MAP_INK, weight: 1.25 };
+export const DRIVEN_INK = { ...MAP_INK, weight: 1 };
+
 const OUTLINE = 16;
 const RIM = 10;
 const WIDTH = 8;
@@ -13,7 +16,7 @@ const GAP = 19;
 // One stroke per continuous gear run keeps dashes intact across samples,
 // frames, edge joins and replanning boundaries.
 export class TrailStroke {
-  constructor(ctx, weight, x, y, ink = MAP_INK, offset = 0) {
+  constructor(ctx, weight, x, y, ink = PLOT_INK, offset = 0) {
     this.ctx = ctx;
     this.weight = weight;
     this.ink = ink;
@@ -41,7 +44,7 @@ export class TrailStroke {
   flush() {
     const { ctx, gear, weight, ink } = this;
     if (!gear) return;
-    // The map outline covers older strokes where the vehicle doubles back.
+    // Mask the earlier stroke where a reverse run retraces it.
     if (ink.outline) stroke(ctx, ink.outline, OUTLINE * weight);
     if (gear < 0) {
       ctx.setLineDash([DASH * weight, GAP * weight]);

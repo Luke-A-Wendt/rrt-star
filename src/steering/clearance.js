@@ -30,7 +30,11 @@ export const roomBounds = {
 export const GAUSS_OFFSET = 0.28867513459481287; // ±1 / (2√3) from the midpoint
 
 export function indexWalls(state) {
-  state.wallIndex = buildLevel(state.walls, state.limits || roomBounds, LOCAL_REACH);
+  const frame = state.limits || roomBounds;
+  // Bound index memory on kilometre-scale maps. Wider buckets only add
+  // candidates, the final collision and proximity tests stay in metres.
+  const span = max(LOCAL_REACH, (frame.right - frame.min) / 512);
+  state.wallIndex = buildLevel(state.walls, frame, span);
 }
 
 function buildLevel(walls, frame, span) {
@@ -116,8 +120,12 @@ function perimeterDistanceSquared(frame, x, y) {
   return gap * gap;
 }
 
+export function wallPenalty(surplus) {
+  return CLEARANCE_SCALE / (max(0, surplus) + CLEARANCE_OFFSET);
+}
+
 function penalty(distanceSquared) {
-  return CLEARANCE_SCALE / (sqrt(distanceSquared) + CLEARANCE_OFFSET);
+  return wallPenalty(sqrt(distanceSquared));
 }
 
 export function proximity(state, x, y) {
@@ -165,7 +173,7 @@ export function clear(state, x0, y0, x1, y1, margin) {
   if (touchesPerimeter(state.limits || roomBounds, x0, y0, x1, y1, margin)) return false;
   const grid = state.wallIndex;
   const local = grid && grid.walls === state.walls && margin >= 0 &&
-    max(abs(x1 - x0), abs(y1 - y0)) + margin <= LOCAL_REACH;
+    max(abs(x1 - x0), abs(y1 - y0)) + margin <= grid.span;
   const cell = local ? bucket(grid, x0, y0) : 0;
   const end = local ? grid.offsets[cell + 1] : state.walls.length;
   for (let i = local ? grid.offsets[cell] : 0; i < end; i++) {

@@ -4,8 +4,11 @@
 import { driveMaps } from '../driveMaps.js';
 import { driveRepair } from '../driveRepair.js';
 import { INTERACTION } from '../settings.js';
+import { withinCurvature, withinSteeringLimits } from '../steering.js';
+import { hasBody, vehicleKind } from '../vehicles.js';
+import { poseFree } from '../steering/vehicleSweep.js';
 import { reachable } from '../wallGrid.js';
-import { intersectsCut, samePose } from './geometry.js';
+import { intersectsCut, samePose, startPose, toTreePose } from './geometry.js';
 import { chooseNextGoal } from './goalSelection.js';
 import { applyPointer } from './gestures.js';
 import { syncReverseTree, resetTrip, resetPair, swapForests } from './pair.js';
@@ -51,14 +54,34 @@ function repairMovedEndpoints(state, reprice) {
 // Only the target changes at an intermediate arrival. Keep the physical
 // root, executed trail, clock and any active cuts across this transition.
 export function advanceGoal(state) {
-  if (!state.trip?.arrived || !hasNextGoal(state) || state.pointer.down || state.invalid) return;
+  if (!state.trip?.arrived) return;
+  // Playback already checked the terminal curve. Keep its actual rate in
+  // drivenSteps for the plots, but release the steering input at every stop
+  // so a newly selected trailer cannot inherit a parked car's turn rate.
+  state.trip.rate = 0;
+  if (!hasNextGoal(state) || state.pointer.down || state.invalid) return;
   const next = state.goalIndex + 1;
   if (state.coverage && !state.editedGoals.has(next)) {
     state.waypoints[next] = chooseNextGoal(state, next);
   }
   targetPose(state, next);
+  state.trip.legReverse = 0;
   state.trip.arrived = false;
   repairMovedEndpoints(state, false);
+}
+
+// Never reuse a branch proved feasible with a different hull. A switch
+// preserves the current pose, gear and course when the new body fits.
+function selectVehicle(state, kind) {
+  if (kind === state.vehicle) return false;
+  const model = { ...state, vehicle: kind };
+  const remaining = (state.waypoints ?? state.poses).slice(state.goalIndex);
+  if (hasBody(model) && (!poseFree(model, startPose(state)) ||
+      remaining.some(pose => !poseFree(model, toTreePose(pose))))) return false;
+  state.vehicle = kind;
+  // A previously failed turn in this cell may fit the new vehicle.
+  state.guide = state.reverse.guide = null;
+  return true;
 }
 
 function editMarkers(state, options, restart) {
@@ -87,10 +110,12 @@ function editMarkers(state, options, restart) {
 
   // Dragging the arrow all the way back to its old departure is still a reset.
   const movedStart = (dragged && state.drag.index === 0) || !samePose(previous[0], state.poses[0]);
-  if (!restart && options.keepConnected) {
+  if (!restart && (options.keepConnected || hasBody(state))) {
     const driver = movedStart ? null : state.trip?.pose;
     const markers = state.waypoints ?? state.poses;
-    if (!reachable(driveMaps[state.map], state.lattice, state, markers, driver)) {
+    const blocked = hasBody(state) && markers.some((pose, i) =>
+      (i === 0 ? movedStart : !samePose(pose, previous[i])) && !poseFree(state, toTreePose(pose)));
+    if (blocked || options.keepConnected && !reachable(state.board, state.lattice, state, markers, driver)) {
       installPoses(state, previous, goalIndex);
       state.placementBlocked = true;
       return false;
@@ -115,12 +140,17 @@ function editMarkers(state, options, restart) {
 export function applyEdits(state, reset) {
   const options = state.options?.drive || {};
   const changedMap = options.map && options.map !== state.map && Object.hasOwn(driveMaps, options.map);
-  if (changedMap) loadMap(state, options.map, options);
+  // A fresh automatic course may be paired with a new hull. Install its
+  // walls and poses together before checking room for that vehicle.
+  const newRound = reset && options.wallEdit !== state.wallEdit;
+  if (changedMap || newRound) loadMap(state, options.map, options);
+  const vehicleChanged = selectVehicle(state, vehicleKind(options.vehicle));
   const inFlight = state.trip?.distance > 0;
   // Changing clearance moves every collision face, even when the physical
   // walls are unchanged. Rebuild the index before testing either endpoint.
   const clearanceChanged = state.clearance !== clearanceFor(options);
-  const limitsChanged = changedMap || clearanceChanged || state.a !== state.K || state.b !== state.U;
+  const tightening = state.a < state.K && !vehicleChanged && !changedMap && !clearanceChanged && state.wallEdit === options.wallEdit;
+  const limitsChanged = vehicleChanged || changedMap || clearanceChanged || state.a !== state.K || state.b !== state.U;
   if (!changedMap && (clearanceChanged || state.wallEdit !== options.wallEdit)) {
     applyWalls(state, options, limitsChanged || reset);
   }
@@ -134,8 +164,19 @@ export function applyEdits(state, reset) {
   if (reset) {
     resetTrip(state);
   } else if (limitsChanged) {
-    resetPair(state);
-  } else if (changed && !inFlight && !options.rolling && state.poses.every((p, i) => samePose(p, state.reverse.poses[i]))) {
+    // A steering edit must not reopen a passage excluded by a live cut.
+    const remaining = state.best?.edges;
+    resetPair(state, !changedMap);
+    if (tightening && !changed && state.trip && !state.invalid && withinCurvature(state.root.k, state.a)) {
+      // Keep driving a checked suffix if possible. Otherwise try a new
+      // path under the selected limits before spending this frame.
+      if (remaining?.every(edge => withinSteeringLimits(state, edge) && !intersectsCut(state, edge))) {
+        considerRoute(state, remaining);
+      }
+      seedFromGrid(state);
+      return false;
+    }
+  } else if (changed && !hasBody(state) && !inFlight && !options.rolling && state.poses.every((p, i) => samePose(p, state.reverse.poses[i]))) {
     swapForests(state, reprice);
   } else if (changed) {
     repairMovedEndpoints(state, reprice);

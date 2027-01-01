@@ -19,7 +19,11 @@ export function driverPose(state) {
 // The trees work with a pair. The moving start comes from the trip, so
 // reaching a goal cannot reset the gear or curvature.
 export function installPoses(state, poses, goalIndex = 1) {
+  // Only the initial departure can inherit curvature from an existing pose.
   const points = poses.map(pose => ({ ...pose }));
+  for (let i = 1; i < points.length; i++) {
+    if (points[i].k !== undefined) points[i].k = 0;
+  }
   state.waypoints = points.length > 2 ? points : null;
   state.goalIndex = goalIndex < points.length ? goalIndex : 1;
   state.poses = [points[0], points[state.goalIndex]];

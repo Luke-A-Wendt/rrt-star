@@ -1,8 +1,10 @@
-// Compare feasible routes on the same time objective used for individual edges.
+// Edge times give lower bounds. Complete routes also account for long backups.
 // Only this module promotes a candidate to the best remaining path.
 
-import { steering } from '../steering.js';
-import { toTreePose, distance, clamp, intersectsCut } from './geometry.js';
+import { prepareArrival, straight } from './arrival.js';
+import { routeScore } from './routeScore.js';
+import { steering, withinSteeringLimits } from '../steering.js';
+import { toTreePose, distance, intersectsCut } from './geometry.js';
 
 const { PI, min, abs, atan2 } = Math;
 const { wrap, edgeCost, edgeTiming, signCost, connect } = steering;
@@ -23,7 +25,7 @@ export const weightedLength = (tree, edge) => edgeTiming(tree, edge).time / sign
 export const arrivalCost = (tree, node, edge) => node.cost + edgeCost(tree, node.gear, edge);
 
 export function considerTerminalEdge(tree, node, finalEdge) {
-  if (!node.live || tree.invalid || tree.best && tree.best.time <= (finalEdge ? arrivalCost(tree, node, finalEdge) : node.cost) + 1e-8) return;
+  if (!node.live || tree.invalid || tree.best && tree.best.score <= (finalEdge ? arrivalCost(tree, node, finalEdge) : node.cost) + 1e-8) return;
   const route = finalEdge ? [finalEdge] : [];
   for (let ancestor = node; ancestor.parent >= 0; ancestor = tree.nodes[ancestor.parent]) {
     route.push(tree.edges[ancestor.id]);
@@ -50,7 +52,8 @@ export function routeCosts(tree, route, initialGear = 0) {
   }
   const shiftTime = shifts * (tree.shift ?? steering.defaults.shift);
   const time = forwardTime + reverseTime + shiftTime;
-  return { time, forwardTime, reverseTime, shiftTime, forward, reverse, shifts, edges: route };
+  const score = routeScore(tree, time, reverse);
+  return { score, time, forwardTime, reverseTime, shiftTime, forward, reverse, shifts, edges: route };
 }
 
 export function considerRoute(tree, route) {
@@ -73,49 +76,44 @@ export function considerRoute(tree, route) {
       route.push(edge);
     }
   }
+  // Recheck the stored extrema against today's limits before scoring,
+  // including guide seeds and branches retained across edits.
+  for (const edge of route) if (!withinSteeringLimits(tree, edge)) return;
+  if (!prepareArrival(tree, route)) return;
   const best = routeCosts(tree, route, tree.trip?.pose.gear ?? tree.poses[0].gear);
-  if (tree.best && tree.best.time <= best.time + 1e-8) return;
+  if (tree.best && tree.best.score <= best.score + 1e-8) return;
   if (!tree.best) tree.pathStart = tree.t;
   tree.best = best;
   tree.solutions++;
 }
 
-// Terminal position and heading are constraints. Curvature is free
-// unless the shot joins a straight approach, where it must be zero.
+// Direct shots use the same straight terminal pose as the backward root.
 export function tryGoalConnection(tree, node) {
   if (tree.backward || tree.invalid || !node.live) return;
   if (node.finish) considerTerminalEdge(tree, node, node.finish);
   const goal = tree.approach?.entry ?? tree.goal;
   const distanceToGoal = distance(node, goal);
   if (distanceToGoal < 1e-8) {
-    if (abs(wrap(node.h - goal.h)) < 1e-8) considerTerminalEdge(tree, node, null);
+    if (straight(node.k) && abs(wrap(node.h - goal.h)) < 1e-8) considerTerminalEdge(tree, node, null);
     return;
   }
   const optimisticCost = node.cost + distanceToGoal * min(tree.forwardCost, tree.reverseCost);
-  if (optimisticCost >= tree.best?.time) return;
+  if (optimisticCost >= tree.best?.score) return;
   // Only the root tries a direct shot from outside the local neighbourhood.
   if (node.parent >= 0 && distanceToGoal > 8.8 * tree.stride) return;
   const angle = atan2(goal.y - node.y, goal.x - node.x);
   for (const sig of [1, -1]) {
     if (tree.forwardStart && node.parent < 0 && sig < 0) continue;
     const fixed = node.cost + (node.gear && node.gear !== sig ? tree.shift : 0);
-    let limit = ((tree.best?.time ?? Infinity) - fixed) / signCost(sig, tree);
+    const limit = ((tree.best?.score ?? Infinity) - fixed) / signCost(sig, tree);
     if (limit <= distanceToGoal) continue;
     const along = angle + (sig < 0 ? PI : 0);
     if (abs(wrap(node.h - along)) > 2.05 || abs(wrap(goal.h - along)) > 2.05) continue;
-    const extrapolate = clamp(2 * wrap(goal.h - node.h) / (distanceToGoal * sig) - node.k, -tree.a * 0.92, tree.a * 0.92);
-    for (const k of tree.approach ? [0] : [0, extrapolate, tree.a * 0.48, -tree.a * 0.48]) {
-      if (limit <= distanceToGoal + 1e-6) break;
-      const edge = connect(tree, node, {
-        ...goal,
-        k
-      }, sig, limit, limit);
-      if (!edge || weightedLength(tree, edge) >= limit || intersectsCut(tree, edge)) continue;
-      if (node.finish && arrivalCost(tree, node, node.finish) <= arrivalCost(tree, node, edge)) continue;
-      node.finish = edge;
-      tree.finishIds.add(node.id);
-      considerTerminalEdge(tree, node, edge);
-      limit = weightedLength(tree, edge);
-    }
+    const edge = connect(tree, node, goal, sig, limit, limit);
+    if (!edge || weightedLength(tree, edge) >= limit || intersectsCut(tree, edge)) continue;
+    if (node.finish && arrivalCost(tree, node, node.finish) <= arrivalCost(tree, node, edge)) continue;
+    node.finish = edge;
+    tree.finishIds.add(node.id);
+    considerTerminalEdge(tree, node, edge);
   }
 }

@@ -4,9 +4,10 @@ import {
   VIEW_WIDTH as W, VIEW_HEIGHT as H, DEFAULT_PPM, GRID_STEP, FOCUS_GRID_STEP, WALL_THICKNESS,
 } from '../settings.js';
 import {plateCorners} from '../wallShape.js';
-import {black, white, box, disc, line, stroke} from './canvas.js';
+import {black, white, wallInk, box, disc, line, stroke} from './canvas.js';
 
 const DETAIL_SCALE = 2;
+const FRAME_INSET = 27; // drawing units at the reference scale
 const MIN_WALL_PIXELS = 2;
 const GRID_LEVELS = [
   {multiple: 1, width: 1, color: '#d4d4d417', tick: .26},
@@ -14,8 +15,8 @@ const GRID_LEVELS = [
   {multiple: 4, width: 2, color: '#d4d4d43a', tick: .62},
 ];
 const PANEL_STOPS = [
-  [0, '#999999'], [.09, '#e7e7e7'], [.2, white], [.38, '#f9f9f9'],
-  [.55, '#f5f5f5'], [.76, '#ebebeb'], [.93, '#cbcbcb'], [1, '#8b8b8b'],
+  [0, '#595959'], [.09, '#8b8b8b'], [.2, '#adadad'], [.38, '#9b9b9b'],
+  [.55, wallInk], [.76, '#828282'], [.93, '#707070'], [1, '#505050'],
 ];
 const {PI, min, max} = Math;
 const panels = new WeakMap();
@@ -34,9 +35,9 @@ function drawMount(ctx, width, height, farEnd) {
   }
   box(ctx, 3, 3, 14, height - 6, 4, '#656565');
   box(ctx, 4, 4, 12, height - 8, 3, '#131313');
-  disc(ctx, 10, height / 2, 3.5, '#c7c7c7');
+  disc(ctx, 10, height / 2, 3.5, '#ababab');
   disc(ctx, 10, height / 2, 1.7, black);
-  box(ctx, 21, 1, 1, height - 2, .5, '#797979');
+  box(ctx, 21, 1, 1, height - 2, .5, '#525252');
   ctx.restore();
 }
 
@@ -120,24 +121,38 @@ function drawFrame(ctx, inset, {width, height}) {
   stroke(ctx, '#cacaca', 3);
 }
 
-function drawBench(ctx, scale, area = overview, step = GRID_STEP) {
-  const inset = 27 / scale;
+// The dock and the painted grid use the same physical interval. The
+// follow camera changes magnification while retaining a fixed metric grid.
+export function gridSquareMetres(scale = 1, focus = false) {
+  if (focus) return FOCUS_GRID_STEP / DEFAULT_PPM;
+  return (GRID_STEP / DEFAULT_PPM) * 2 ** Math.round(Math.log2(scale));
+}
+
+function drawBench(ctx, scale, area = overview, focus = false) {
+  const step = gridSquareMetres(scale, focus) * DEFAULT_PPM / scale;
+  const inset = FRAME_INSET / scale;
   const interior = area.left > inset && area.right < area.width - inset &&
                    area.top > inset && area.bottom < area.height - inset;
-  // Measure from the world origin at bottom left, even when the board
-  // height is fractional in metres. Convert to canvas y only for drawing.
-  const x0 = max(inset, area.left), x1 = min(area.width - inset, area.right);
-  const y0 = max(inset, area.height - area.bottom), y1 = area.height - max(inset, area.top);
+  // The overview lattice spans the viewport. The physical frame has a
+  // fixed metric inset, so clipping to it would lose rows at small scales.
+  // In the follow camera only the visible part of the board is needed.
+  const edge = focus ? inset : 0;
+  const x0 = max(focus ? edge : step, area.left), x1 = min(area.width - edge, area.right);
+  const y0 = max(focus ? edge : step, area.height - area.bottom), y1 = area.height - max(edge, area.top);
   for (const {multiple, width, color, tick} of GRID_LEVELS) {
     const pitch = step * multiple, major = multiple === 4;
     const xs = gridOffsets(x0, x1, pitch, major);
     const ys = gridOffsets(y0, y1, pitch, major).map(y => area.height - y);
     ctx.beginPath();
-    for (const x of xs) line(ctx, x, inset, x, area.height - inset);
-    for (const y of ys) line(ctx, inset, y, area.width - inset, y);
+    for (const x of xs) line(ctx, x, edge, x, area.height - edge);
+    for (const y of ys) line(ctx, edge, y, area.width - edge, y);
     stroke(ctx, color, width);
     if (major) drawIntersections(ctx, xs, ys);
-    if (!interior && scale <= DETAIL_SCALE) drawTicks(ctx, inset, tick, area, xs, ys);
+    if (!interior && scale <= DETAIL_SCALE) {
+      drawTicks(ctx, inset, tick, area,
+        xs.filter(x => x >= inset && x <= area.width - inset),
+        ys.filter(y => y >= inset && y <= area.height - inset));
+    }
   }
   if (!interior) drawFrame(ctx, inset, area);
 }
@@ -193,7 +208,7 @@ function drawObstacles(ctx, blocks, scale, camera = null) {
       ctx.rect(x * zoom, y * zoom, w * zoom, h * zoom);
     }
   }
-  ctx.fillStyle = white;
+  ctx.fillStyle = wallInk;
   ctx.fill();
   if (glossy) {
     for (const wall of walls) drawPlate(ctx, wall, zoom, thickness * zoom);
@@ -222,7 +237,7 @@ function drawFocusBoard(ctx, {view, blocks, scale = 1}) {
   };
   ctx.save();
   ctx.scale(1 / scale, 1 / scale);
-  drawBench(ctx, 1, area, FOCUS_GRID_STEP);
+  drawBench(ctx, 1, area, true);
   drawObstacles(ctx, blocks, scale, area);
   ctx.restore();
 }
@@ -263,7 +278,7 @@ export function mapThumbnail(ctx, board) {
   const screenX = x => 12 + (width - 24) * x / board.width;
   const screenY = y => height - 9 - (height - 18) * y / board.height;
   const thickness = min(3, max(.55, 6 / (board.scale ?? 1)));
-  ctx.fillStyle = white;
+  ctx.fillStyle = wallInk;
   let shaped = false;
   ctx.beginPath();
   for (const [x, y, w, h, shape] of board.walls) {

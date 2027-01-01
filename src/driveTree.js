@@ -4,7 +4,7 @@
 import { driveRepair } from './driveRepair.js';
 import { MagicPool } from './magic-pool.js';
 import { expireCuts } from './planner/cuts.js';
-import { advanceTrip } from './planner/driving.js';
+import { advanceTrip, needsUnwind, unwindSteering } from './planner/driving.js';
 import { advanceGoal, applyEdits } from './planner/edits.js';
 import { intersectsCut } from './planner/geometry.js';
 import { growPair } from './planner/iteration.js';
@@ -92,7 +92,16 @@ function stepPlanner(state, reset = false) {
   expireCuts(reverse);
   const changed = applyEdits(state, reset);
   // Only this frame's executed motion contributes to the distance plots.
-  state.drivenSteps = changed ? undefined : advanceTrip(state);
+  if (needsUnwind(state)) {
+    state.drivenSteps = unwindSteering(state);
+    // Grow only from a root admissible under the new limit.
+    if (needsUnwind(state)) {
+      updateMetrics(state);
+      return;
+    }
+  } else {
+    state.drivenSteps = changed ? undefined : advanceTrip(state);
+  }
   advanceGoal(state);
   growPair(state, state.options?.drive?.samples ?? SEARCH.samplesPerFrame);
   driveRepair.solve(state, arrivalCost, intersectsCut, considerRoute);
@@ -104,15 +113,15 @@ export const driveTree = {
   id: 'rrt-star',
   name: 'RRT*',
   tool: 'RRT*',
-  hint: 'Tap or swipe to cut and regrow. Drag the driver to restart, or drag the goal to move it. Drag either tip to turn.',
+  hint: 'Drag inside either circle to move it. Drag the arrow or just outside it to turn. Moving the driver restarts the trip. Swipe outside the circles to cut and regrow.',
   description: [
-    'The orange driver visits one goal at a time. The circled arrow marks the target position and heading.',
-    'Blue branches grow from the arrow and the goal.',
-    'White walls mark obstacles.',
-    'An orange dot marks the start of each leg.',
-    'The orange trail behind the arrow is solid for forward travel and dashed for reverse.',
+    'Orange rings mark the driver and goal. Each blue dot marks the path reference point and each orange triangle shows heading.',
+    'Blue branches grow from the driver and the goal.',
+    'Gray walls mark obstacles.',
+    'The thicker blue line shows the planned route. The thinner blue line shows where the driver has been.',
+    'Solid lines indicate forward travel and dashes indicate reverse.',
     'Swipe to cut branches.',
-    'The arrow waits if no route is clear.',
+    'The driver waits if no route is clear.',
     'The final arrival starts a new maze when randomization is enabled.',
   ].join(' '),
   // Each tuple gives label, minimum, maximum, increment, initial value and unit.

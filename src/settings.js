@@ -10,23 +10,34 @@ export const SIMULATION = Object.freeze({
   initialNodes: 3000,
   minimumNodes: 1200,
   maximumNodes: 32768, // shared equally by the two trees
-  playbackRate: 8, // simulated seconds per second at the smallest map size
+  playbackRate: 8, // simulated seconds per second at the first map level
   plotPlaybackFactor: 0.25, // relative to the base rate or a slower manual setting
 });
 
-// Each goal adds one leg after the initial driver pose.
+// Initial checkbox values, also used by Restore defaults.
+export const SWITCH_DEFAULTS = Object.freeze({
+  tree: true,
+  showOptimalPath: true,
+  showDrivenPath: true,
+  autoCourse: true,
+});
+
+export const GRID_SIZES = Object.freeze([1, 2, 4, 8, 16, 32, 64]);
 export const COURSE = Object.freeze({
-  defaultMap: 'rooms', // 24 × 33.6 m when no map is specified in the URL
+  defaultMap: 'rooms', // smallest level, 24 × 33.6 m for Point at 4 m
   goalsPerMaze: 1,
   minGoals: 1,
   maxGoals: 16,
+  minGridSize: GRID_SIZES[0],
+  maxGridSize: GRID_SIZES.at(-1),
+  gridStep: 0.1, // physical fit resolution for metric courses, independent of the slider
 });
 
 // The same physical frame encloses all map sizes. The arrow's reference
 // point must stay strictly farther than the minimum from every surface.
 export const WALL_INSET = 0.56;
 export const WALL_THICKNESS = 0.4;
-export const WALL_GRID = 4; // minimum run length and spacing of generated wall nodes in metres
+export const WALL_GRID = 4; // stock grid and nominal arrow spacing in metres
 const MIN_DISTANCE = 0.5;
 
 export const LIMITS = Object.freeze({
@@ -55,6 +66,7 @@ export const SEARCH = Object.freeze({
   leafProposals: 16,
   nearbyProposals: 5,
   gpuQueries: 28, // even count, up to 64, split between the two trees
+  reverseAllowance: 2 * WALL_GRID, // m per leg before extra reverse distance affects route ranking
   reverseProbability: 0.155,
   fullDensityNodes: 6500, // shrink the neighbour radius above this count
   finishChecks: 50,
@@ -64,7 +76,10 @@ export const INTERACTION = Object.freeze({
   nextCourseMs: 600,
   retryCourseMs: 1000,
   noticeMs: 1800,
-  focusSpan: 12, // metres across the shorter side of the follow camera
+  focusSpan: 12, // fallback metric span for a view without a vehicle camera
+  pointSpan: 4, // one maze cell across the short side in Point mode
+  minPointSpan: 1.5,
+  maxFocusSpan: 24,
   plotSpan: 10, // metres of travel shown on all three plots at every map size
   markerRadius: 48, // logical pixels
   cutRadius: 15,

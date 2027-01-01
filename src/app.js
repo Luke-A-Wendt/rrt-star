@@ -7,9 +7,11 @@ import { AutoPopulation, FramePacer } from './auto-population.js';
 import { INTERACTION, SIMULATION } from './settings.js';
 import { sizeCanvases } from './mapView.js';
 import { PlannerSettings } from './ui/PlannerSettings.js';
+import { VehiclePicker } from './ui/VehiclePicker.js';
 import { PathPlots } from './ui/PathPlots.js';
 import { CourseLoop } from './ui/CourseLoop.js';
-import { PointerQueue } from './ui/PointerQueue.js';
+import { markerCursor } from './planner/gestures.js';
+import { PointerQueue, mapPoint } from './ui/PointerQueue.js';
 
 const FPS = SIMULATION.framesPerSecond;
 
@@ -24,13 +26,22 @@ class PlannerApp {
     this.population = new AutoPopulation();
     this.desired = driveTree.start;
     this.lastFrame = 0;
-    this.pointer = new PointerQueue(this.overlay, () => this.engine.state?.view);
+    this.pointer = new PointerQueue(this.overlay, () => this.engine.state?.view,
+      factor => this.engine.camera.zoomBy(this.engine.state.vehicle, factor));
     this.plots = new PathPlots(element);
     this.controls = poseControls(element, driveTree, () => this.courseChanged());
+    this.vehiclePicker = new VehiclePicker(element, this.controls, () =>
+      this.showNotice('Could not generate a clear maze for this vehicle.'));
     this.config = new PlannerSettings(element, this.controls, this.plots);
     this.courses = new CourseLoop(this.controls, () => this.courseChanged());
     this.frame = now => this.tick(now).catch(error => this.fail(error));
 
+    this.overlay.addEventListener('pointermove', event => {
+      const state = this.engine.state;
+      if (event.pointerType === 'touch' || !state?.view) return;
+      this.overlay.style.cursor = markerCursor(state, mapPoint(this.overlay, event, state.view));
+    });
+    this.overlay.addEventListener('pointerup', () => { this.overlay.style.cursor = ''; });
     this.overlay.addEventListener('keydown', event => {
       if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
       this.controls.key(event, this.engine.state);
@@ -92,7 +103,7 @@ class PlannerApp {
   }
 
   async tick(now) {
-    if (!document.hidden && this.pacer.ready(now, FPS)) {
+    if (!document.hidden && !this.vehiclePicker.open && this.pacer.ready(now, FPS)) {
       this.syncMapSize();
       const trigger = this.courses.advance(now, this.engine.state, this.pointer.busy);
       const stats = await this.engine.step({

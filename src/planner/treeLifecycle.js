@@ -4,18 +4,22 @@
 import { driveGuide } from '../driveGuide.js';
 import { driveIndex } from '../driveIndex.js';
 import { driveLeaves } from '../driveLeaves.js';
+import { poseFree } from '../steering/vehicleSweep.js';
 import { steering } from '../steering.js';
 import { startPose, toTreePose, distance, DEG_TO_RAD } from './geometry.js';
 import { considerTerminalEdge, tryGoalConnection, considerRoute, arrivalCost } from './routes.js';
 import { insertNode, detachBranch, eraseLeaf, pruneToCapacity } from './topology.js';
 
 const { min, max, abs, floor } = Math;
-const { wrap, free } = steering;
+const { wrap } = steering;
 
 function checkEndpoints(tree) {
   const from = startPose(tree);
-  tree.blocked = [!free(tree, from.x, from.y), !free(tree, tree.goal.x, tree.goal.y)];
-  tree.overLimit = abs(from.k) >= tree.a || abs(tree.goal.k) >= tree.a;
+  tree.blocked = [!poseFree(tree, from), !poseFree(tree, tree.goal)];
+  // The live pose also appears as the goal in the reverse tree. Its
+  // incoming curvature can be unwound, unlike a fixed endpoint constraint.
+  tree.overLimit = (!tree.trip && abs(from.k) >= tree.a) ||
+    (!tree.backward && abs(tree.goal.k) >= tree.a);
   tree.invalid = tree.blocked.some(Boolean) || tree.overLimit;
   if (!tree.invalid) tree.guide = driveGuide.build(tree);
 }
@@ -36,7 +40,7 @@ export function refreshEndpoints(tree) {
   tree.scan = 0;
 }
 
-export function resetTree(tree) {
+export function resetTree(tree, keepCuts = false) {
   tree.repriced = false;
   tree.recent = [];
   tree.joinAfter = -1;
@@ -64,10 +68,10 @@ export function resetTree(tree) {
   tree.attached = new Uint8Array(pool.capacity);
   tree.index.bytes += tree.xs.byteLength + tree.ys.byteLength + tree.connected.byteLength + tree.attached.byteLength;
   tree.live = tree.changes = tree.attempts = tree.reused = tree.joins = tree.severed = 0;
-  tree.cuts = [];
+  if (!keepCuts) tree.cuts = [];
   tree.sparks = [];
   tree.protect = -1;
-  tree.retry = false;
+  tree.retry = tree.cuts.length > 0;
   refreshEndpoints(tree);
   tree.root = insertNode(tree, startPose(tree), null, null);
 }

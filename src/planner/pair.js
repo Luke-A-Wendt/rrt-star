@@ -4,15 +4,15 @@
 import { startTrip, targetPose } from './waypoints.js';
 import { steering } from '../steering.js';
 import { refreshLinks } from './bridges.js';
-import { DEG_TO_RAD, toTravelEdge, intersectsCut } from './geometry.js';
+import { DEG_TO_RAD, toTravelEdge } from './geometry.js';
 import { applyCosts, considerRoute } from './routes.js';
 import { resetTree, refreshEndpoints, repriceTree, queueGoalChecks } from './treeLifecycle.js';
 
-const { PI, min, abs } = Math;
-const { wrap, connect } = steering;
+const { PI, abs } = Math;
+const { wrap } = steering;
 const WORLD_FIELDS = [
   'walls', 'wallEdit', 'wallIndex', 'clearance', 'blocks', 'lattice', 'passages', 'limits',
-  'stride', 'scale', 'map', 'ppm', 'cellWidth', 'cols', 'rows',
+  'stride', 'scale', 'map', 'board', 'ppm', 'cellWidth', 'cols', 'rows',
 ];
 
 // The second tree grows in the goal's local reverse frame. For a pose
@@ -41,6 +41,7 @@ export function aimAtDriver(state) {
 
 export function syncReverseTree(state) {
   const reverse = state.reverse;
+  reverse.vehicle = state.vehicle;
   reverse.coverage = state.coverage;
   if (reverse.walls !== state.walls) {
     for (const k of WORLD_FIELDS) {
@@ -69,7 +70,7 @@ export function syncReverseTree(state) {
   applyCosts(reverse, state);
 }
 
-export function resetPair(state) {
+export function resetPair(state, keepCuts = false) {
   if (state.drag) state.drag.prior = null;
   const reverse = state.reverse;
   reverse.bound = false;
@@ -80,8 +81,8 @@ export function resetPair(state) {
   state.bridges = 0;
   state.crossWalk = 0;
   state.convert = new WeakMap();
-  resetTree(state);
-  resetTree(reverse);
+  resetTree(state, keepCuts);
+  resetTree(reverse, keepCuts);
 }
 
 export function resetTrip(state) {
@@ -103,8 +104,8 @@ export function swapForests(state, reprice) {
   if (state.drag) state.drag.prior = null;
   const reverse = state.reverse;
   const old = state.best;
-  // A terminal edge belongs to a particular start frame and free end
-  // curvature. It must never become an unchecked departure on the other side.
+  // Cached terminal edges belong to the old goal. The winning route can
+  // be reversed directly because it already ends straight.
   for (const id of state.finishIds) {
     state.nodes[id].finish = null;
   }
@@ -135,21 +136,6 @@ export function swapForests(state, reprice) {
     if (!route.length || abs(steering.curvature(route[0], 0)) < 1e-8) {
       considerRoute(state, route);
       if (state.best?.edges === route && old.split !== undefined) state.best.split = route.length - 1 - old.split;
-    } else {
-      // The old arrival can have nonzero curvature, but the new start must
-      // be straight. Re-shoot a short prefix and retain the remaining arcs.
-      for (let i = 0; i < min(6, route.length); i++) {
-        const node = route[i];
-        for (const sig of [1, -1]) {
-          const edge = connect(state, state.root, {
-            x: node.x,
-            y: node.y,
-            h: node.endH,
-            k: node.endK
-          }, sig);
-          if (edge && !intersectsCut(state, edge)) considerRoute(state, [edge, ...route.slice(i + 1)]);
-        }
-      }
     }
   }
   refreshLinks(state);

@@ -33,7 +33,7 @@ function bridgeLowerBound(state, startNode, goalNode, sig) {
 function considerBridge(state, startNode, goalNode, edge) {
   if (!startNode.live || !goalNode.live || state.invalid) return;
   const cost = bridgeLowerBound(state, startNode, goalNode, edge.sig) + steering.edgeTiming(state, edge).time;
-  if (cost >= (state.best?.time ?? Infinity) - 1e-8) return;
+  if (cost >= (state.best?.score ?? Infinity) - 1e-8) return;
   const route = [edge];
   for (let node = startNode; node.parent >= 0; node = state.nodes[node.parent]) {
     route.push(state.edges[node.id]);
@@ -67,7 +67,7 @@ export function refreshLinks(state) {
 function joinNearbyNodes(state, fromStart, node) {
   const reverse = state.reverse;
   const other = fromStart ? reverse : state;
-  if (!node.live || !other.live || node.cost >= state.best?.time) return;
+  if (!node.live || !other.live || node.cost >= state.best?.score) return;
   const w = state.cellWidth;
   const x = node.x;
   const y = node.y;
@@ -76,7 +76,7 @@ function joinNearbyNodes(state, fromStart, node) {
   const lo = max(0, floor((x - radius) / w));
   const hi = min(state.cols - 1, floor((x + radius) / w));
   const end = min(state.rows - 1, floor((y + radius) / w));
-  const best = state.best?.time ?? Infinity;
+  const best = state.best?.score ?? Infinity;
   const { xs, ys, connected, attached, cells, nodes } = other;
   // Retain the best few lower bounds. In crowded cells rotate a small
   // window through the dense list to bound steering work per frame.
@@ -136,9 +136,9 @@ function joinNearbyNodes(state, fromStart, node) {
 
 // Both ordinary neighborhood links and frontier matches pass through the
 // same signed steering, swept-wall and active cut checks. The gap estimate
-// is a priority only. A route wins on travel time including shifts.
+// is a priority only. The full route score decides which feasible bridge wins.
 function tryBridge(state, startNode, goalNode, sig) {
-  const limit = ((state.best?.time ?? Infinity) - bridgeLowerBound(state, startNode, goalNode, sig)) / signCost(sig, state);
+  const limit = ((state.best?.score ?? Infinity) - bridgeLowerBound(state, startNode, goalNode, sig)) / signCost(sig, state);
   if (limit <= 0 || state.forwardStart && startNode === state.root && sig < 0) return false;
   const edge = connect(state, startNode, {
     x: goalNode.x,
@@ -192,7 +192,7 @@ function joinLeaves(state) {
   const keep = state.best ? min(6, proposals.length) : proposals.length;
   let proposalCount = 0;
   function propose(tree, other, node) {
-    if (!node.live || node.children.size || node.cost >= state.best?.time) return;
+    if (!node.live || node.children.size || node.cost >= state.best?.score) return;
     driveLeaves.nearest(other, node, matches);
     for (let j = 0; j < matches.n; j++) {
       const u = matches.nodes[j];
@@ -208,7 +208,7 @@ function joinLeaves(state) {
         if (sig * h < -0.16 || sig * g < -0.16) continue;
         const fixed = bridgeLowerBound(state, a, b, sig);
         const rate = signCost(sig, state);
-        if (fixed + rate * d >= state.best?.time) continue;
+        if (fixed + rate * d >= state.best?.score) continue;
         const rank = fixed + rate * (sqrt(matches.scores[j]) + (2 - sig * (h + g)) * 2.8 * state.stride);
         proposalCount = rankProposal(proposals, proposalCount, keep, rank, a, b, sig);
       }

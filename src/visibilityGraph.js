@@ -1,7 +1,7 @@
 // Certify that start and finish share a sufficiently complex free path.
 
 import { clearCellAt, clearSegment } from './guideCells.js';
-import { LIMITS, WALL_GRID, WALL_THICKNESS } from './settings.js';
+import { LIMITS, WALL_THICKNESS } from './settings.js';
 import { distances } from './driveGuide.js';
 import { steering } from './steering.js';
 import { plateCorners } from './wallShape.js';
@@ -9,9 +9,11 @@ import { plateCorners } from './wallShape.js';
 const MIN_DETOUR = 1.7; // grid distance relative to straight-line distance
 const BASE_TURNS = 4; // one additional turn for every doubling in size
 
-function enoughDetour(board, a, b, hops) {
-  const direct = Math.hypot(a.x - b.x, a.y - b.y);
-  return hops >= Math.max(7, 3 * board.scale, MIN_DETOUR * direct / WALL_GRID);
+// Compare lengths in cell units. Wider roads can occupy a larger world
+// while keeping the same detour and bend requirements as a compact maze.
+function enoughDetour(grid, a, b, hops) {
+  const direct = Math.hypot((a.x - b.x) / grid.dx, (a.y - b.y) / grid.dy);
+  return hops >= Math.max(7, grid.cols / 2, MIN_DETOUR * direct);
 }
 
 // When many destinations share the same neighbors, run the grid search
@@ -26,7 +28,7 @@ export function detourFilter(board, grid, world, endpoints) {
   }
   return candidate => {
     const id = cell(candidate);
-    return id >= 0 && fields.every(({endpoint, hops}) => enoughDetour(board, endpoint, candidate, hops[id]));
+    return id >= 0 && fields.every(({endpoint, hops}) => enoughDetour(grid, endpoint, candidate, hops[id]));
   };
 }
 
@@ -34,13 +36,13 @@ export function detourFilter(board, grid, world, endpoints) {
 // doesn't need an all-pairs graph over tens of thousands of corners.
 // Include the centres at its bends and the exposed corners of adjoining
 // obstacles. The grid only proposes vertices. Every edge must be visible.
-function vertices(board, grid, world, poses) {
+function vertices(board, grid, world, poses, directGuide = false) {
   const { links, segments, mask, wallRuns, samples = board.samples } = grid;
   const [start, goal] = poses.map(p => clearCellAt(grid, p.x, p.y, world, samples));
   if (start < 0 || goal < 0) return null;
   const dist = distances(links, goal);
   // Prefer endpoints separated by a real detour through the maze.
-  if (!enoughDetour(board, poses[0], poses[1], dist[start])) return null;
+  if (dist[start] < 0 || !directGuide && !enoughDetour(grid, poses[0], poses[1], dist[start])) return null;
   const points = poses.map(p => [p.x, p.y]);
   const corridor = new Uint8Array(links.length);
   let k = start;
@@ -55,6 +57,7 @@ function vertices(board, grid, world, poses) {
   corridor[goal] = 1;
   points.push(samples[goal]);
   const guideEnd = points.length;
+  if (directGuide) return {points, guideEnd};
   const seen = new Set();
   function corners([x, y, w, h, shape]) {
     // Propose vertices just beyond the actual end caps of tilted plates.
@@ -65,7 +68,7 @@ function vertices(board, grid, world, poses) {
          x - pad, y + h + pad, x + w + pad, y + h + pad];
     for (let i = 0; i < coords.length; i += 2) {
       const X = coords[i], Y = coords[i + 1];
-      const key = Math.round(X * 100) * 100000 + Math.round(Y * 100);
+      const key = Math.round(X * 100) + ',' + Math.round(Y * 100);
       if (seen.has(key)) continue;
       seen.add(key);
       if (steering.free(world, X, Y)) points.push([X, Y]);
@@ -105,11 +108,12 @@ function checkedGuide(points, guideEnd, world) {
 
 // Traverse the visibility graph lazily in order of fewest straight legs.
 // Reject pairs with a shortcut through the sampled corners.
-export function visibilityPath(board, grid, world, poses, { witnessOnly = false } = {}) {
-  const graph = vertices(board, grid, world, poses);
+export function visibilityPath(board, grid, world, poses, { witnessOnly = false, directGuide = false } = {}) {
+  const graph = vertices(board, grid, world, poses, directGuide);
   if (!graph) return null;
   const { points, guideEnd } = graph;
-  const minTurns = BASE_TURNS + Math.log2(board.scale);
+  if (directGuide) return checkedGuide(points, guideEnd, world);
+  const minTurns = BASE_TURNS + Math.max(0, Math.floor(Math.log2(grid.cols / 6)));
   const from = new Int32Array(points.length).fill(-1);
   const queue = [0];
   from[0] = 0;

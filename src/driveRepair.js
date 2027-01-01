@@ -1,5 +1,6 @@
 // Restore a damaged route or adapt a checked suffix to a new endpoint.
 
+import { routeScore } from './planner/routeScore.js';
 import { SEARCH, VIEW_HEIGHT } from './settings.js';
 import { steering } from './steering.js';
 import { cutGeometry } from './cutGeometry.js';
@@ -80,15 +81,16 @@ function solve(state, arrival, intersectsCut, considerRoute) {
   }
   if (job.after && job.index >= pairs.length) state.repairPlan = null;
   if (!changed) return;
-  // Shortest path through ordered knots. Keep both incoming gears since
-  // even a more expensive arrival can avoid a shift on the next leg.
+  // Retain a scored prefix per gear at each knot. A slower arrival
+  // can avoid a shift on the next segment.
   const n = options.length;
   const paths = Array.from({
     length: n + 1
   }, () => [null, null]);
   paths[0][0] = {
     gear: state.root.gear,
-    cost: 0
+    cost: 0,
+    reverse: 0
   };
   for (let i = 0; i < n; i++) {
     for (const node of paths[i]) {
@@ -99,10 +101,12 @@ function solve(state, arrival, intersectsCut, considerRoute) {
         } of options[i]) {
           const cost = arrival(state, node, edge);
           const g = +(edge.sig < 0);
-          if (cost >= (state.best?.time ?? Infinity) || cost >= (paths[b][g]?.cost ?? Infinity) || intersectsCut(state, edge)) continue;
+          const reverse = node.reverse + (g ? edge.length : 0);
+          const score = routeScore(state, cost, reverse);
+          if (score >= (state.best?.score ?? Infinity) || score >= (paths[b][g]?.score ?? Infinity) || intersectsCut(state, edge)) continue;
           paths[b][g] = {
             gear: edge.sig,
-            cost,
+            cost, reverse, score,
             e: edge,
             prev: node
           };

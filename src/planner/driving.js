@@ -5,8 +5,9 @@ import { driveGuide } from '../driveGuide.js';
 import { driveIndex } from '../driveIndex.js';
 import { driveLeaves } from '../driveLeaves.js';
 import { consumeTime } from '../driveTrip.js';
-import { SIMULATION } from '../settings.js';
-import { reverseEdge } from './geometry.js';
+import { defaultPlayback } from '../driveMaps.js';
+import { steering, withinCurvature } from '../steering.js';
+import { intersectsCut, reverseEdge } from './geometry.js';
 import { connectWithinBudget } from './neighbours.js';
 import { aimAtDriver } from './pair.js';
 import { arrivalCost } from './routes.js';
@@ -69,17 +70,51 @@ function advanceRoot(state, { pose, original, piece, rest }) {
   driveLeaves.track(state, state.root);
 }
 
+function frameSeconds(state) {
+  const playback = state.options?.drive?.playback ?? defaultPlayback(state.map);
+  return state.dt * playback;
+}
+
+export function needsUnwind(state) {
+  const trip = state.trip;
+  return trip && !trip.arrived && !withinCurvature(trip.pose.k, state.a);
+}
+
+// A tighter slider cannot change the curvature of the arc just driven.
+// Only this linear ramp may start above the requested cap. Its magnitude
+// decreases at a bounded rate and no part is offered to either search tree.
+export function unwindSteering(state) {
+  if (state.invalid || (state.drag && !state.drag.cut)) return;
+  const from = state.trip.pose;
+  const magnitude = Math.abs(from.k);
+  const first = from.gear || 1;
+  // Give the inherited value just enough headroom for the strict bound.
+  // Keep the selected limit on the planner and both plots throughout.
+  const motion = { ...state, a: magnitude * (1 + 1e-8) };
+  const rate = 0.98 * state.b;
+  // Prefer a complete release. In confined space, shorter strokes can
+  // alternate gears while still reducing curvature on every update.
+  for (let fraction = 1; fraction >= 1 / 1024; fraction /= 2) {
+    const length = fraction * magnitude / rate;
+    for (const gear of [first, -first]) {
+      const edge = steering.extend(motion, from, gear, length, from.k * (1 - fraction));
+      if (!edge || intersectsCut(state, edge)) continue;
+      motion.best = { edges: [edge] };
+      const { steps } = consumeTime(motion, frameSeconds(state), false);
+      if (!steps.length) continue;
+      advanceRoot(state, steps[0]);
+      aimAtDriver(state);
+      state.reverse.guide = driveGuide.build(state.reverse);
+      return steps;
+    }
+  }
+}
+
 export function advanceTrip(state) {
   const trip = state.trip;
   if (!trip || trip.arrived || state.invalid || !state.best || state.drag && !state.drag.cut) return;
-  if (!state.best.edges.length) {
-    trip.arrived = true;
-    return;
-  }
   // Playback scales motion time while the planner still charges for shifts.
-  const playback = state.options?.drive?.playback ?? SIMULATION.playbackRate * (state.scale ?? 1);
-  const seconds = state.dt * playback;
-  const { steps, tail } = consumeTime(state, seconds);
+  const { steps, tail } = consumeTime(state, frameSeconds(state));
   if (!tail) {
     state.best = null;
     state.pathStart = state.t;

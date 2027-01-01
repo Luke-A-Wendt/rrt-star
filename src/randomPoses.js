@@ -1,7 +1,13 @@
 // Create each prospective round off-screen. Install it only after validation.
 
+import { boardForWalls, gridBoard, mazePitch, minimumPitch } from './mazeScale.js';
+import { vehicleBoxes } from './vehicles.js';
+import { construction } from './construction.js';
+import { bodyClearance } from './steering/bodyClearance.js';
+import { poseFree } from './steering/vehicleSweep.js';
+import { toTreePose } from './planner/geometry.js';
 import { clearCellAt } from './guideCells.js';
-import { COURSE, LIMITS } from './settings.js';
+import { COURSE, LIMITS, WALL_GRID, WALL_THICKNESS } from './settings.js';
 import { steering } from './steering.js';
 import { visibilityPath } from './visibilityGraph.js';
 import { frameFor, gridFor, padded, randomWalls } from './wallGrid.js';
@@ -14,6 +20,9 @@ const CELL_CENTER_SAMPLES = 192;
 const MARKER_SPACING = 3.25; // at base scale, enough space for opposing arrowheads
 const MARKER_INSET = 1.25;
 const APPROACH = 1.7; // metres, independent of map scale
+const MANEUVER_TRAVEL = 0.85; // preferred straight approach and departure in metres
+const EXTRA_CLEARANCE = 0.18; // preferred buffer beyond the hard limit in metres
+const MIN_LANE_ALIGNMENT = 0.5; // cos(60 degrees)
 const SEPARATIONS = [9, 9, 9, 6, 6, 4, 3, 2];
 
 // Use exactly the same open doorways as Dijkstra, including obstructions
@@ -78,7 +87,17 @@ function clearApproach(world, p, sign) {
          steering.clear(world, x, y, p.x + dx, p.y + dy, .1);
 }
 
-function poseSampler(layout, previous, random, count) {
+// Generated poses have zero curvature. At this heading each tire, hull
+// and cab sweeps a longer rectangle along a short straight approach.
+// Prefer enough room on both ends for a first move in either gear.
+function hasManeuverRoom(model, pose) {
+  const boxes = vehicleBoxes(model.vehicle, pose.x, pose.y, pose.h);
+  for (const box of boxes) box.hx += MANEUVER_TRAVEL;
+  return bodyClearance(model, boxes) > model.clearance + EXTRA_CLEARANCE;
+}
+
+function poseSampler(layout, previous, random, count, vehicle) {
+  const model = vehicle && vehicle !== 'arrow' ? { ...layout.world, vehicle } : null;
   const { board, world, samples, region } = layout;
   const { width, height, scale } = board;
   const inset = count > 2 ? MARKER_INSET : LIMITS.border;
@@ -107,6 +126,11 @@ function poseSampler(layout, previous, random, count) {
       if (id <= 0 || start && id !== startRegion) continue;
       if (index > 0 && !clearApproach(world, p, -1)) continue;
       if (index < count - 1 && !clearApproach(world, p, 1)) continue;
+      if (model) {
+        const pose = toTreePose(p);
+        const fits = i < CELL_CENTER_SAMPLES ? hasManeuverRoom : poseFree;
+        if (!fits(model, pose)) continue;
+      }
       yield p;
     }
   };
@@ -114,16 +138,16 @@ function poseSampler(layout, previous, random, count) {
 
 // The departure and reached goals form the prefix. Leave enough space for
 // the fallback destinations so an alternative never overlaps a later pose.
-export function* goalCandidates(board, walls, poses, index, random, clearance) {
-  const sample = poseSampler(placement(board, walls, clearance), [], random, poses.length);
+export function* goalCandidates(board, walls, poses, index, random, clearance, vehicle) {
+  const sample = poseSampler(placement(board, walls, clearance), [], random, poses.length, vehicle);
   const future = poses.slice(index + 1);
   for (const p of sample(poses.slice(0, index), MARKER_SPACING)) {
     if (future.every(q => Math.hypot(p.x - q.x, p.y - q.y) >= MARKER_SPACING * board.scale)) yield p;
   }
 }
 
-export function randomPoses(board, walls = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance) {
-  const sample = poseSampler(placement(board, walls, clearance), previous, random, 2);
+export function randomPoses(board, walls = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance, vehicle) {
+  const sample = poseSampler(placement(board, walls, clearance), previous, random, 2, vehicle);
   for (const gap of SEPARATIONS) {
     const [start] = sample([], gap);
     if (!start) continue;
@@ -135,9 +159,9 @@ export function randomPoses(board, walls = board.walls, previous = board.poses, 
 
 // Retain each validated prefix while sampling its next destination. A
 // dead end only costs one leg. Bound backtracking on obstructed layouts.
-function waypointCourse(layout, previous, random, count) {
+function waypointCourse(layout, previous, random, count, vehicle) {
   const { board, world, grid, walls } = layout;
-  const sample = poseSampler(layout, previous, random, count);
+  const sample = poseSampler(layout, previous, random, count, vehicle);
   const poses = [], paths = [];
   let retries = 0;
   for (let attempt = 0; attempt < 4 * POSE_ATTEMPTS * count; attempt++) {
@@ -163,34 +187,123 @@ function waypointCourse(layout, previous, random, count) {
   return null;
 }
 
+// Prefer a heading compatible with the first or last lane when a
+// long vehicle might otherwise need to turn around in a narrow passage.
+function laneAlignment(pose, path, direction) {
+  const { x, y, hx, hy } = toTreePose(pose);
+  // The nearest guide vertex is often the center of the same cell.
+  const index = direction > 0 ? 1 : -2;
+  let [u, v] = path.at(index);
+  if (path.length > 2 && Math.hypot(u - x, v - y) < 1.5) [u, v] = path.at(index + direction);
+  return direction * ((u - x) * hx + (v - y) * hy) / Math.max(1e-6, Math.hypot(u - x, v - y));
+}
+
 function validCount(count) {
   const goals = count - 1;
   return Number.isInteger(count) && goals >= COURSE.minGoals && goals <= COURSE.maxGoals;
 }
 
-// A caller may request new endpoints on existing walls. Each leg must
-// pass the same grid detour and collision-aware visibility tests.
-export function courseOnWalls(board, walls = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance, count = 2) {
-  if (!validCount(count)) return null;
-  const layout = placement(board, walls, clearance);
-  if (count > 2) return waypointCourse(layout, previous, random, count);
-  // Preserve the original two-pose sampling sequence for seeded replays.
-  for (let i = 0; i < POSE_ATTEMPTS; i++) {
-    const poses = randomPoses(board, walls, previous, random, clearance);
-    if (!poses) break;
-    const path = visibilityPath(board, layout.grid, layout.world, poses, { witnessOnly: true });
-    if (path) return { walls, poses, path, paths: [path] };
+// Very long rigs may fit in just one straight run on a whole map.
+// Find those runs in the existing maze before sampling poses. No walls
+// move, and all candidates still go through the full collision test.
+function straightSamples({links, cols, dx}, samples, length, clearance) {
+  const required = length + WALL_THICKNESS + 2 * clearance;
+  if (required < 4 * dx) return samples;
+  const candidates = [];
+  for (const step of [1, cols]) {
+    for (let first = 0; first < links.length; first++) {
+      if (links[first].includes(first - step)) continue;
+      let last = first;
+      while (links[last].includes(last + step)) last += step;
+      if ((1 + (last - first) / step) * dx <= required) continue;
+      for (let k = first; k <= last; k += step) candidates.push(samples[k]);
+    }
+  }
+  return candidates;
+}
+
+// In a tight maze, an arbitrary heading or extra approach margin can
+// reject every otherwise legal pose. Sample down the actual lanes and
+// test the complete straight footprint without adding maneuvering space.
+// The guide checks only connectivity. The planner must find its own turns.
+function laneCourse(layout, random, count, vehicle) {
+  const {board, grid, world, walls, region} = layout;
+  const model = {...world, vehicle};
+  const length = construction(vehicle)?.length ?? 0;
+  const samples = straightSamples(grid, layout.samples, length, world.clearance);
+  if (!samples.length) return null;
+  const poses = [], paths = [];
+  let component;
+  for (let i = 0; i < 100 * count; i++) {
+    const [u, v] = samples[Math.floor(random() * samples.length)];
+    const heading = Math.floor(random() * 4) * 90;
+    const fine = i >= 40 * count;
+    const shift = fine ? (random() - .5) * grid.dx : 0;
+    for (const angle of [0, 180, 90, 270]) {
+      const h = (heading + angle) % 360;
+      const x = u + (h % 180 ? 0 : shift), y = v + (h % 180 ? shift : 0);
+      if (poses.some(p => Math.hypot(p.x - x, p.y - y) < (fine ? .16 : .95) * grid.dx)) continue;
+      const pose = {x, y, h};
+      if (!poseFree(model, toTreePose(pose))) continue;
+      const id = region(pose);
+      if (!id || component && id !== component) continue;
+      if (poses.length) {
+        const path = visibilityPath(board, grid, world, [poses.at(-1), pose], {directGuide:true});
+        if (!path) continue;
+        paths.push(path);
+      }
+      component = id;
+      poses.push(pose);
+      if (poses.length === count) return {walls, poses, path:paths[0], paths};
+      break;
+    }
   }
   return null;
 }
 
-export function randomCourse(board, current = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance, count = 2) {
+// A caller may request new endpoints on existing walls. On tight maps,
+// keep the connectivity check without demanding a particular detour.
+export function courseOnWalls(board, walls = board.walls, previous = board.poses, random = Math.random, clearance = LIMITS.wallClearance, count = 2, vehicle) {
   if (!validCount(count)) return null;
+  board = boardForWalls(board, walls);
+  const layout = placement(board, walls, clearance);
+  const {grid} = layout;
+  const body = construction(vehicle);
+  const tight = body && (body.length >= grid.pitch || grid.pitch < minimumPitch(vehicle, clearance) + 1);
+  const crowded = count > 4 && grid.pitch > WALL_GRID;
+  if (grid.pitch && (grid.pitch < WALL_GRID || grid.samples.length < 48 || crowded || tight)) {
+    return laneCourse(layout, random, count, vehicle);
+  }
+  if (count > 2) return waypointCourse(layout, previous, random, count, vehicle);
+  let fallback = null, bestAlignment = -Infinity;
+  for (let i = 0; i < POSE_ATTEMPTS; i++) {
+    const poses = randomPoses(board, walls, previous, random, clearance, vehicle);
+    if (!poses) break;
+    const path = visibilityPath(board, layout.grid, layout.world, poses, { witnessOnly: true });
+    if (!path) continue;
+    const course = { walls, poses, path, paths: [path] };
+    if (!vehicle) return course;
+    const alignment = Math.min(laneAlignment(poses[0], path, 1), laneAlignment(poses[1], path, -1));
+    if (alignment >= MIN_LANE_ALIGNMENT) return course;
+    if (alignment > bestAlignment) {
+      fallback = course;
+      bestAlignment = alignment;
+    }
+  }
+  return fallback;
+}
+
+export function randomCourse(board, current = board.walls, previous = board.poses, random = Math.random,
+  clearance = LIMITS.wallClearance, count = 2, vehicle, pitch = mazePitch(vehicle)) {
+  if (!validCount(count) || !Number.isFinite(pitch) || pitch < minimumPitch(vehicle, clearance) || pitch > COURSE.maxGridSize) return null;
   const attempts = board.scale === 1 ? SMALL_LAYOUT_ATTEMPTS : LAYOUT_ATTEMPTS;
+  board = gridBoard(board, pitch);
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const walls = randomWalls(board, current, random, clearance);
+    const walls = randomWalls(board, current, random, clearance, pitch);
     if (!walls) continue;
-    const course = courseOnWalls(board, walls, previous, random, clearance, count);
+    // Complete the maze before sampling a single pose. No path is stored
+    // for the planner, and no wall changes to accommodate a turn.
+    const course = courseOnWalls(board, walls, previous, random, clearance, count, vehicle);
     if (course) return course;
   }
   return null;

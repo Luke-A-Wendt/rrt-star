@@ -25,10 +25,11 @@ export function cellAt(grid, x, y) {
 export function clearSegment(world, x, y, X, Y) {
   const dx = X - x, dy = Y - y;
   const span = Math.max(Math.abs(dx), Math.abs(dy));
-  if (span <= LOCAL_REACH || !world.wallIndex || world.walls.length < 100) {
+  const reach = world.wallIndex?.span ?? LOCAL_REACH;
+  if (span <= reach || !world.wallIndex || world.walls.length < 100) {
     return clear(world, x, y, X, Y, 0);
   }
-  const pieces = Math.ceil(span / (0.99 * LOCAL_REACH));
+  const pieces = Math.ceil(span / (0.99 * reach));
   let a = x, b = y;
   for (let i = 1; i < pieces; i++) {
     const u = x + dx * i / pieces, v = y + dy * i / pieces;

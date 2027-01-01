@@ -1,5 +1,7 @@
 // Install one immutable wall snapshot in both drawing and collision coordinates.
 
+import { vehicleKind } from '../vehicles.js';
+import { boardForWalls } from '../mazeScale.js';
 import { driveMaps } from '../driveMaps.js';
 import { VIEW_HEIGHT, LIMITS } from '../settings.js';
 import { steering } from '../steering.js';
@@ -23,7 +25,7 @@ export function clearanceFor({ clearance }) {
 }
 
 export function installWalls(state, options) {
-  const board = driveMaps[state.map];
+  const board = state.board ?? driveMaps[state.map];
   const walls = Array.isArray(options.walls) ? options.walls : board.walls;
   state.wallEdit = options.wallEdit;
   state.fixedWalls = walls;
@@ -38,18 +40,22 @@ export function installWalls(state, options) {
 }
 
 export function loadMap(state, key, options) {
-  const board = Object.hasOwn(driveMaps, key) ? driveMaps[key] : driveMaps.rooms;
+  state.map = Object.hasOwn(driveMaps, key) ? key : 'rooms';
+  const base = driveMaps[state.map];
+  const board = state.board = boardForWalls(base, options.walls);
   state.guide = null;
-  state.map = board === driveMaps.rooms ? 'rooms' : key;
+  state.vehicle = vehicleKind(options.vehicle);
   state.ppm = board.ppm;
   state.scale = board.scale;
-  installPoses(state, options.poses ?? board.poses);
+  installPoses(state, options.poses ?? base.poses);
   state.selected = 1;
   state.drag = null;
   state.editedGoals = new Set();
   installWalls(state, options);
   state.stride = min(1.6, sqrt(state.scale));
-  state.cellWidth = 2 * state.stride;
+  // Wide grids can span kilometres. Limit empty neighbour buckets while
+  // retaining the same physical stride and exact distance checks.
+  state.cellWidth = Math.max(2 * state.stride, board.width / 128);
   state.cols = Math.ceil(board.width / state.cellWidth);
   state.rows = Math.ceil(board.height / state.cellWidth);
   if (options.travel) startTrip(state);

@@ -5,8 +5,13 @@ import { INTERACTION, VIEW_HEIGHT, VIEW_WIDTH } from './settings.js';
 const MIN_SHORT_SIDE = 640;
 const MAX_PIXEL_RATIO = 2;
 
+export function shortSidePixels({ width, height, clientWidth, clientHeight }) {
+  return Math.min(clientWidth || width, clientHeight || height);
+}
+
 export class MapView {
-  constructor({ width, height }, camera = null) {
+  constructor(canvas, camera = null) {
+    const { width, height } = canvas;
     this.width = width;
     this.height = height;
     this.landscape = camera?.landscape ?? width > height;
@@ -17,13 +22,17 @@ export class MapView {
     this.sx = width / (this.landscape ? VIEW_HEIGHT : VIEW_WIDTH);
     this.sy = height / (this.landscape ? VIEW_WIDTH : VIEW_HEIGHT);
     if (camera) this.follow(camera);
+    // Logical canvas units per CSS pixel. Touch targets follow the displayed
+    // pane, independent of backing resolution, device density and camera zoom.
+    this.pixel = VIEW_WIDTH / (shortSidePixels(canvas) * this.zoom);
   }
 
-  follow({ pose, ppm }) {
+  follow({ pose, ppm, span = INTERACTION.focusSpan }) {
     // Keep the map orientation fixed as the driver turns. Pixels per metre
     // depend only on the pane size, even when the world doubles in size.
     this.center = { x: pose.x, y: pose.y };
-    this.zoom = VIEW_WIDTH / (INTERACTION.focusSpan * ppm);
+    this.span = span;
+    this.zoom = VIEW_WIDTH / (span * ppm);
     this.sx = this.sy = Math.min(this.width, this.height) * this.zoom / VIEW_WIDTH;
     const x = pose.x * ppm, y = VIEW_HEIGHT - pose.y * ppm;
     this.tx = this.width / 2 - (this.landscape ? -y : x) * this.sx;

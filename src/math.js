@@ -1,6 +1,42 @@
-// The notes are pre-rendered. These enhancements track the current section
-// and run one independent, straight steering example without starting the app.
+// The diagrams use the planner's geometry without starting the simulation.
+import { FLEET } from './fleet.js';
+import { vehicleBoxes } from './vehicles.js';
+import { drawVehicle } from './render/vehicles.js';
 import { wallExample } from './wallExample.js';
+import { setupModelDemo } from './mathVehicle.js';
+
+function drawFleet(chart) {
+  if (!chart) return;
+  const keys = [
+    'powered-wheelchair', 'bicycle', 'motorcycle', 'forklift', 'passenger-car',
+    'pickup-truck', 'tank', 'rigid-truck', 'transit-bus', 'semi-trailer-truck', 'articulated-bus',
+  ];
+  const list = chart.querySelector('ol');
+  // All canvases have the same 20 m horizontal span. Vary only their
+  // height so CSS can resize the whole comparison without distorting it.
+  const ppm = 100;
+  for (const key of keys) {
+    const boxes = vehicleBoxes(key, 0, 0, 0);
+    const left = Math.min(...boxes.map(b => b.x - b.hx));
+    const length = Math.max(...boxes.map(b => b.x + b.hx)) - left;
+    const width = 2 * Math.max(...boxes.map(b => Math.abs(b.y) + b.hy));
+    const row = document.createElement('li');
+    const label = document.createElement('div');
+    const name = document.createElement('strong');
+    name.textContent = FLEET.find(v => v.key === key).name;
+    const size = document.createElement('span');
+    size.textContent = length.toFixed(2) + ' × ' + width.toFixed(width < .2 ? 3 : 2) + ' m';
+    label.append(name, size);
+    const canvas = document.createElement('canvas');
+    canvas.setAttribute('aria-hidden', 'true');
+    canvas.width = 20 * ppm;
+    canvas.height = Math.ceil((width + .65) * ppm);
+    drawVehicle(canvas.getContext('2d'), key, {h:0}, ppm, -left * ppm, canvas.height / 2);
+    row.append(label, canvas);
+    list.append(row);
+  }
+  chart.hidden = false;
+}
 
 function setupContents(panel) {
   const narrow = matchMedia('(max-width: 860px)');
@@ -107,5 +143,7 @@ function setupWallDemo(input) {
   update();
 }
 
+setupModelDemo(document.querySelector('.pose-figure'));
+drawFleet(document.querySelector('.vehicle-chart'));
 setupContents(document.querySelector('.contents'));
 setupWallDemo(document.getElementById('wall-distance'));

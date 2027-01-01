@@ -1,6 +1,7 @@
 // The engine owns persistent state, timing and drawing. The same interface
 // supports a live canvas and deterministic simulations with rendering disabled.
 import { MagicPool } from './magic-pool.js';
+import { FollowCamera } from './followCamera.js';
 import { MapView } from './mapView.js';
 import { driveTree } from './driveTree.js';
 import { driveGpu } from './driveGpu.js';
@@ -14,8 +15,8 @@ export function newSpecimen(spec = driveTree, target = spec.start, seed = STANDA
   const state = {
     options,
     p: new MagicPool(Math.ceil(spec.max / 2)), // the reverse tree owns a matching pool
-    a: spec.knobs[0][4], // max curvature
-    b: spec.knobs[1][4], // max curvature rate
+    a: options.drive?.curvature ?? spec.knobs[0][4], // max curvature
+    b: options.drive?.curvatureRate ?? spec.knobs[1][4], // max curvature rate
     dt: 1 / SIMULATION.framesPerSecond,
     t: 0,
     frame: 0,
@@ -68,9 +69,20 @@ export class SpecimenEngine {
   constructor(canvas, spec = driveTree) {
     this.canvas = canvas;
     this.spec = spec;
-    this.focus = false;
+    this.plotsOpen = false;
+    this.camera = new FollowCamera(canvas);
     this.ctx = canvas.getContext('2d', { alpha: false });
     this.watched = 0;
+  }
+
+  get focus() {
+    return this.plotsOpen;
+  }
+
+  set focus(open) {
+    // Reopening Plots restores the fit. A resize or rotation keeps a pinch.
+    if (open && !this.plotsOpen) this.camera.resetZoom();
+    this.plotsOpen = open;
   }
 
   async initialize(capacity, settings = {}) {
@@ -132,12 +144,7 @@ export class SpecimenEngine {
 
   draw() {
     const { canvas, ctx, state } = this;
-    // Hold the camera still during direct manipulation so dragging the
-    // start cannot move the map out from under the pointer.
-    const anchor = state.pointer.down && state.view?.focus ? state.view.center : null;
-    const camera = this.focus && state.trip ? {
-      pose: anchor ?? state.trip.pose, ppm: state.ppm, landscape: this.landscape,
-    } : null;
+    const camera = this.focus && state.trip ? this.camera.frame(state, this.landscape) : null;
     state.view = new MapView(canvas, camera);
     state.view.applyTo(ctx);
     drawSpecimen(ctx, this.spec, state, performance.now());

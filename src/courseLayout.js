@@ -4,7 +4,7 @@ import { CellComponents } from './CellComponents.js';
 
 const ZONE_SIZE = 10; // guide cells per side, adjusted to fit the board
 const ROOM_DEPTH = 2;
-const MIN_HALL = 3; // at least 12 m between doorways
+const MIN_HALL = 3; // in cells between doorways
 const EXTRA_OPENING = .012; // occasional shortcut between connected cells
 
 function bands(count) {
@@ -21,6 +21,9 @@ function districts({ cols, rows, xLines, yLines }, random) {
   const minimum = ROOM_DEPTH * 2 + MIN_HALL;
   for (const y of bands(rows)) {
     for (const x of bands(cols)) {
+      // Coarse settings can leave too few cells for a pair of rooms.
+      // Wilson's walk still carves the entire district.
+      if (Math.max(x.size, y.size) < minimum || Math.min(x.size, y.size) < 5) continue;
       const horizontal = x.size >= minimum && (y.size < minimum || random() < .5);
       const along = horizontal ? x : y;
       const across = horizontal ? y : x;

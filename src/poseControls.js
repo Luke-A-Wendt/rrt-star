@@ -1,9 +1,14 @@
+import { POINT } from './fleet.js';
 import { driveMaps } from './driveMaps.js';
-import { dimensions, mapId, mapKey } from './mapLabels.js';
-import { courseOnWalls, randomCourse } from './randomPoses.js';
+import { boardForWalls, gridBoard, minimumGridSize } from './mazeScale.js';
+import { vehicleDefaults } from './vehicleDefaults.js';
+import { layoutOf } from './metricWalls.js';
+import { dimensions } from './mapLabels.js';
+import { gridSquareMetres } from './render/board.js';
+import { randomCourse } from './randomPoses.js';
 import { driverPose } from './planner/waypoints.js';
 import { seededRandom } from './seededRandom.js';
-import { COURSE, INTERACTION, LIMITS, SIMULATION } from './settings.js';
+import { COURSE, GRID_SIZES, INTERACTION, LIMITS, SIMULATION, SWITCH_DEFAULTS } from './settings.js';
 
 const MAP_ORDER = Object.keys(driveMaps);
 const FRACTIONS = ['⅛', '¼', '½'];
@@ -24,7 +29,6 @@ class CurvatureSlider {
     field.min = Math.log2(min);
     field.max = Math.log2(max);
     field.defaultValue = field.value = Math.log2(initial);
-    field.oninput = field.onchange = () => this.render();
     this.render();
   }
 
@@ -66,35 +70,47 @@ class PlannerControls {
     this.smaller = element('map-decrease');
     this.larger = element('map-increase');
     this.size = element('map-size');
+    this.gridDistance = element('grid-distance');
     this.landscape = false;
     this.revision = 0;
-    this.preferences = { goalCount: COURSE.goalsPerMaze };
+    this.preferences = {
+      ...SWITCH_DEFAULTS, goalCount: COURSE.goalsPerMaze, vehicle: POINT.key, ...vehicleDefaults(POINT.key),
+    };
+    this.slider.field.oninput = this.slider.field.onchange = () => this.setCurvature(this.slider.value);
     this.onMapChange = onMapChange;
-    const initialMap = new URLSearchParams(location.search).get('map');
-    this.load(mapKey(initialMap, driveMaps));
+    this.load(COURSE.defaultMap);
+    // Old links stored a fixed map size. Grid-relative levels are local to a run.
+    if (new URLSearchParams(location.search).has('map')) {
+      try {
+        const url = new URL(location.href);
+        url.searchParams.delete('map');
+        history.replaceState(history.state, '', url);
+      } catch {
+        // Embedded pages may not be able to clean up an old address.
+      }
+    }
 
     const resize = step => {
       const map = MAP_ORDER[MAP_ORDER.indexOf(this.drive.map) + step];
-      if (!map) return;
-      if (!this.load(map)) return;
-      onMapChange();
-      this.updateAddress();
+      if (map && this.load(map)) onMapChange();
     };
     this.smaller.onclick = () => resize(-1);
     this.larger.onclick = () => resize(1);
   }
 
-  // A size or count change creates one complete random course. The
-  // stock walls provide a fallback if carving runs out of attempts.
   load(map, course) {
     if (!course) {
       const board = driveMaps[map];
-      const { clearance } = this.preferences;
+      const { clearance, vehicle, gridSize } = this.preferences;
       const poseCount = this.preferences.goalCount + 1;
       const previous = this.drive?.map === map ? this.drive : board;
-      const args = [board, previous.walls, previous.poses, Math.random, clearance, poseCount];
-      course = randomCourse(...args) ?? courseOnWalls(...args)
-        ?? courseOnWalls(board, board.walls, board.poses, seededRandom(42), clearance, poseCount);
+      // Compare against the last generated layout, but leave any custom
+      // obstacles behind when selecting a different vehicle.
+      const switching = this.drive && vehicle !== this.drive.vehicle;
+      const walls = switching ? previous.walls.filter(layoutOf) : previous.walls;
+      const generate = random => randomCourse(board, walls, previous.poses,
+        random, clearance, poseCount, vehicle, gridSize);
+      course = generate(Math.random) ?? generate(seededRandom(42));
       if (!course) return false;
     }
     const revision = ++this.revision;
@@ -106,38 +122,28 @@ class PlannerControls {
     return true;
   }
 
-  setGoalCount(count) {
-    const previous = this.preferences.goalCount;
-    if (count === previous) return;
-    this.preferences.goalCount = count;
-    if (this.load(this.drive.map)) this.onMapChange();
-    else this.preferences.goalCount = previous;
-  }
-
   setLandscape(landscape) {
     this.landscape = landscape;
     this.updateMapLabel();
   }
 
+  mapDimensions(gridSize) {
+    return dimensions(gridBoard(driveMaps[this.drive.map], gridSize), this.landscape);
+  }
+
   updateMapLabel() {
     const { map } = this.drive;
     const index = MAP_ORDER.indexOf(map);
-    const label = dimensions(driveMaps[map], this.landscape);
+    const board = boardForWalls(driveMaps[map], this.drive.walls);
+    const label = dimensions(board, this.landscape);
+    const distance = gridSquareMetres(board.scale) + ' m';
+    if (this.gridDistance.textContent !== distance) this.gridDistance.textContent = distance;
     this.size.textContent = label;
     this.smaller.disabled = index === 0;
     this.larger.disabled = index === MAP_ORDER.length - 1;
-    this.smaller.title = (this.smaller.disabled ? 'Smallest map' : 'Decrease map size') + ' · Currently ' + label;
-    this.larger.title = (this.larger.disabled ? 'Largest map' : 'Increase map size') + ' · Currently ' + label;
-  }
-
-  updateAddress() {
-    const url = new URL(location.href);
-    url.searchParams.set('map', mapId(driveMaps[this.drive.map]));
-    try {
-      history.replaceState(null, '', url);
-    } catch {
-      // Some embedded pages cannot update the address. Keep the map playable.
-    }
+    const description = distance + ' per overview square · ' + label;
+    this.smaller.title = (this.smaller.disabled ? 'Minimum grid size' : 'Decrease grid size') + ' · ' + description;
+    this.larger.title = (this.larger.disabled ? 'Maximum grid size' : 'Increase grid size') + ' · ' + description;
   }
 
   options(plotsOpen = false) {
@@ -155,13 +161,39 @@ class PlannerControls {
   }
 
   setCurvature(value) {
-    this.slider.field.value = Math.log2(value);
+    this.configure({curvature:value});
+  }
+
+  renderCurvature() {
+    this.slider.field.value = Math.log2(this.preferences.curvature);
     this.slider.render();
   }
 
-  configure(changes) {
-    Object.assign(this.preferences, changes);
-    this.drive = { ...this.drive, ...changes };
+  configure(changes, resetMap = false) {
+    const previous = this.preferences;
+    const next = { ...previous, ...changes };
+    const { vehicle, goalCount } = next;
+    const switching = vehicle !== previous.vehicle;
+    if (switching) Object.assign(next, vehicleDefaults(vehicle));
+    if (!GRID_SIZES.includes(next.gridSize) || next.gridSize < minimumGridSize(vehicle, next.clearance)) return false;
+    // Grid edits keep the level. A fresh vehicle always starts at level one.
+    const map = switching || resetMap ? COURSE.defaultMap : this.drive.map;
+    this.preferences = next;
+    if (!switching && map === this.drive.map && goalCount === previous.goalCount && next.gridSize === previous.gridSize) {
+      this.drive = { ...this.drive, ...changes };
+      if ('curvature' in changes) this.renderCurvature();
+      return true;
+    }
+
+    // Install a validated maze and its settings together, even in manual mode.
+    if (!this.load(map)) {
+      this.preferences = previous;
+      return false;
+    }
+    this.renderCurvature();
+    if (switching) this.onVehicleChange?.();
+    this.onMapChange();
+    return true;
   }
 
   newCourse(state) {
@@ -169,8 +201,9 @@ class PlannerControls {
   }
 
   shuffle(state) {
+    const { goalCount, vehicle, gridSize } = this.preferences;
     const next = randomCourse(driveMaps[state.map], state.fixedWalls, state.waypoints ?? state.poses,
-      Math.random, this.drive.clearance, this.preferences.goalCount + 1);
+      Math.random, this.drive.clearance, goalCount + 1, vehicle, gridSize);
     if (!next) return false;
     this.load(state.map, next);
     return true;
@@ -185,7 +218,7 @@ class PlannerControls {
     const poses = source.map(pose => ({ ...pose }));
     const index = state.selected === 0 ? 0 : (state.goalIndex ?? 1);
     if (current && index === 0 && state.trip) poses[0] = driverPose(state);
-    nudge(poses[index], driveMaps[state.map], event, this.landscape, state.limits?.min);
+    nudge(poses[index], state.board ?? driveMaps[state.map], event, this.landscape, state.limits?.min);
     this.drive = { ...this.drive, poses, edit: ++this.revision };
   }
 }

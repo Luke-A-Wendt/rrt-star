@@ -202,8 +202,7 @@ export function drawPathChart(ctx, width, height, view, history) {
   ctx.fillStyle = INK.background;
   ctx.fillRect(0, 0, width, height);
   ctx.textBaseline = 'middle';
-  // The two panes have equal CSS dimensions. The ego view cancels the
-  // map zoom on its trail, leaving this same scale on every course.
+  // Use the same plot pen width on every course, independent of map zoom.
   const weight = Math.min(width, height) / VIEW_WIDTH;
   const positions = { ticks, x, xScale, points, head, weight, from: view.from, samples: history.samples };
   const tracks = chartTracks(points, history.a, history.b, history.minimumGap);

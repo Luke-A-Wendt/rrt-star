@@ -7,8 +7,7 @@ import { syncReverseTree } from './pair.js';
 import { detachBranch, eraseLeaf } from './topology.js';
 import { refreshEndpoints, repriceTree } from './treeLifecycle.js';
 import { installWalls } from './world.js';
-
-const { free } = steering;
+import { poseFree } from '../steering/vehicleSweep.js';
 
 // Keep exploration focused near edited walls, including their previous
 // positions. Reordering walls alone does not change the environment.
@@ -64,7 +63,7 @@ function retestTree(state, lines) {
   }
   for (let d = state.p.n - 1; d >= 0; d--) {
     const node = state.nodes[state.p.ids[d]];
-    if (free(state, node.x, node.y)) continue;
+    if (poseFree(state, node)) continue;
     for (const child of node.children) {
       detachBranch(state, state.nodes[child]);
     }

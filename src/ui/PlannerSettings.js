@@ -1,6 +1,10 @@
 // Sliders use physical units. Only this adapter converts speed to the
 // reciprocal pace used by the solver. Changing playback never reprices a path.
-import { COURSE, COSTS, LIMITS, SEARCH, SIMULATION } from '../settings.js';
+import { defaultPlayback } from '../driveMaps.js';
+import { mazePitch, minimumGridSize } from '../mazeScale.js';
+import { vehicleDefaults } from '../vehicleDefaults.js';
+import { construction } from '../construction.js';
+import { COURSE, GRID_SIZES, SEARCH, SWITCH_DEFAULTS, WALL_THICKNESS } from '../settings.js';
 import { WALL_SPEED_FACTOR } from '../steering/clearance.js';
 
 const STEERING = [0.125, 0.25, 0.5, 1, 2, 4, 8];
@@ -15,7 +19,6 @@ class Setting {
   constructor(element, id, choices, initial, unit, apply) {
     this.field = element(id);
     this.output = element(id + '-v');
-    this.initial = initial;
     this.unit = unit;
     this.choices = choices.includes(initial) ? choices : [...choices, initial].sort((a, b) => a - b);
     const field = this.field;
@@ -38,35 +41,54 @@ class Setting {
     this.output.textContent = label;
     this.field.setAttribute('aria-valuetext', label);
   }
-
-  reset() {
-    this.render(this.initial);
-    this.field.oninput();
-  }
 }
 
-// Preview the new count during a drag. Carve the maze only on release.
-function courseSize(element, controls) {
-  const field = element('goal-count');
-  const output = element('goal-count-v');
-  field.min = COURSE.minGoals;
-  field.max = COURSE.maxGoals;
-  field.value = controls.preferences.goalCount;
+// Preview a course setting during a drag. Carve the maze only on release.
+function courseSlider(element, id, min, max, format, commit, preview) {
+  const field = element(id);
+  const output = element(id + '-v');
+  field.min = min;
+  field.max = max;
+  field.step = 1;
+  function render(value) {
+    field.value = value;
+    field.style.setProperty('--fill', 100 * (value - min) / (max - min) + '%');
+    output.textContent = format(value);
+    field.setAttribute('aria-valuetext', output.textContent);
+  }
   field.oninput = () => {
-    const fraction = (Number(field.value) - field.min) / (field.max - field.min);
-    field.style.setProperty('--fill', 100 * fraction + '%');
-    output.textContent = String(field.value);
+    const value = Number(field.value);
+    render(value);
+    preview?.(value);
   };
-  field.onchange = () => {
-    controls.setGoalCount(Number(field.value));
-    field.value = controls.preferences.goalCount;
-    field.oninput();
+  field.onchange = () => commit(Number(field.value));
+  return render;
+}
+
+const metres = value => value + ' m';
+
+function bindSwitches(element, controls) {
+  const switches = {
+    tree: element('show-tree'),
+    showOptimalPath: element('show-optimal-path'),
+    showDrivenPath: element('show-driven-path'),
+    autoCourse: element('auto-course'),
   };
-  field.oninput();
-  return () => {
-    field.value = COURSE.goalsPerMaze;
-    field.onchange();
-  };
+  const goalOptions = element('goal-count-options');
+  function render() {
+    for (const [key, field] of Object.entries(switches)) {
+      field.checked = controls.preferences[key];
+    }
+    goalOptions.hidden = !switches.autoCourse.checked;
+  }
+  for (const [key, field] of Object.entries(switches)) {
+    field.onchange = () => {
+      controls.configure({ [key]: field.checked });
+      render();
+    };
+  }
+  render();
+  return render;
 }
 
 export class PlannerSettings {
@@ -74,42 +96,102 @@ export class PlannerSettings {
     const dialog = element('settings');
     this.warning = element('constraint-warning');
     this.controls = controls;
-    const configure = key => value => controls.configure({ [key]: value });
-    const speed = (id, key, values = SPEEDS, factor = 1) =>
-      new Setting(element, id, values, factor / COSTS[key], ' m/s',
-        value => controls.configure({ [key]: factor / value }));
+    const refresh = [];
+    function bind(id, key, choices, unit, fallback, factor) {
+      const convert = value => factor === undefined ? value : factor / value;
+      const read = () => convert(controls.preferences[key] ?? fallback);
+      const slider = new Setting(element, id, choices, read(), unit,
+        value => controls.configure({[key]:convert(value)}));
+      refresh.push(() => slider.render(read()));
+    }
+    bind('config-k', 'curvature', STEERING, ' m⁻¹');
+    bind('config-rate', 'curvatureRate', STEERING, ' m⁻²');
+    bind('speed-forward', 'forwardCost', SPEEDS, ' m/s', undefined, 1);
+    bind('speed-reverse', 'reverseCost', SPEEDS, ' m/s', undefined, 1);
+    bind('speed-k', 'curveCost', SPEEDS, ' m/s', undefined, 1);
+    bind('speed-rate', 'rateCost', SPEEDS, ' m/s', undefined, 1);
+    bind('speed-wall', 'slow', WALL_SPEEDS, ' m/s', undefined, WALL_SPEED_FACTOR);
+    bind('shift-time', 'shift', SHIFT_TIMES, ' s');
+    bind('search-samples', 'samples', SAMPLES, '', SEARCH.samplesPerFrame);
+    this.playback = new Setting(element, 'sim-speed', PLAYBACK,
+      controls.preferences.playback ?? defaultPlayback(controls.drive.map), '×',
+      playback => controls.configure({playback}));
 
-    const curvature = new Setting(element, 'config-k', STEERING, LIMITS.curvature, ' m⁻¹',
-      value => controls.setCurvature(value));
-    this.playback = new Setting(element, 'sim-speed', PLAYBACK, SIMULATION.playbackRate, '×',
-      configure('playback'));
-    const sliders = [
-      curvature,
-      new Setting(element, 'config-rate', STEERING, LIMITS.curvatureRate, ' m⁻²', configure('curvatureRate')),
-      new Setting(element, 'config-gap', CLEARANCE, LIMITS.wallClearance, ' m', configure('clearance')),
-      speed('speed-forward', 'forwardCost'),
-      speed('speed-reverse', 'reverseCost'),
-      speed('speed-k', 'curveCost'),
-      speed('speed-rate', 'rateCost'),
-      speed('speed-wall', 'slow', WALL_SPEEDS, WALL_SPEED_FACTOR),
-      new Setting(element, 'shift-time', SHIFT_TIMES, COSTS.shift, ' s', configure('shift')),
-      new Setting(element, 'search-samples', SAMPLES, SEARCH.samplesPerFrame, '', configure('samples')),
-      this.playback,
-    ];
-    const resetCount = courseSize(element, controls);
-    const trees = element('show-tree'), auto = element('auto-course');
-    trees.onchange = () => controls.configure({ tree: trees.checked });
-    auto.onchange = () => controls.configure({ autoCourse: auto.checked });
+    const gridDefault = element('grid-default');
+    const gridModel = element('grid-model');
+    const gridMinimum = element('grid-minimum');
+    element('grid-maximum').textContent = metres(COURSE.maxGridSize);
+    const gridMap = element('grid-map');
+    const gridHint = element('grid-hint');
+    const gridWarning = element('grid-warning');
+    function gridFeedback(warning = '', preview = '') {
+      gridHint.hidden = !!(warning || preview);
+      gridMap.hidden = !preview;
+      gridMap.textContent = preview;
+      gridWarning.hidden = !warning;
+      gridWarning.textContent = warning;
+    }
+    function fitWarning({vehicle, gridSize, clearance}) {
+      const minimum = minimumGridSize(vehicle, clearance);
+      return gridSize < minimum
+        ? 'Grid too small. Use at least ' + metres(minimum) + ' for ' + clearance +
+          ' m clearance on each side and ' + WALL_THICKNESS + ' m walls.'
+        : '';
+    }
+    const gap = new Setting(element, 'config-gap', CLEARANCE, controls.preferences.clearance, ' m',
+      clearance => applyCourse({clearance}));
+    const renderGrid = courseSlider(element, 'config-grid', 0, GRID_SIZES.length - 1,
+      index => metres(GRID_SIZES[index]), index => applyCourse({gridSize:GRID_SIZES[index]}),
+      index => {
+        const gridSize = GRID_SIZES[index];
+        const warning = fitWarning({...controls.preferences, gridSize});
+        const preview = !warning && gridSize !== controls.preferences.gridSize
+          ? 'Map size · ' + controls.mapDimensions(gridSize) : '';
+        gridFeedback(warning, preview);
+      });
+    const renderCount = courseSlider(element, 'goal-count', COURSE.minGoals, COURSE.maxGoals,
+      String, goalCount => applyCourse({goalCount}));
+    function renderCourse() {
+      const {gridSize, vehicle, goalCount, clearance} = controls.preferences;
+      gap.render(clearance);
+      renderGrid(GRID_SIZES.indexOf(gridSize));
+      renderCount(goalCount);
+      const model = construction(vehicle);
+      gridModel.textContent = model
+        ? 'Vehicle ' + model.length.toFixed(2) + ' m long × ' + model.width.toFixed(model.width < .2 ? 3 : 2) + ' m wide.'
+        : 'Point has zero width.';
+      gridMinimum.textContent = metres(minimumGridSize(vehicle, clearance));
+      gridDefault.textContent = metres(mazePitch(vehicle));
+    }
+    function applyCourse(changes, {resetMap = false} = {}) {
+      const warning = fitWarning({...controls.preferences, ...changes});
+      const accepted = !warning && controls.configure(changes, resetMap);
+      renderCourse();
+      const message = accepted ? '' :
+        warning || 'Couldn’t place the driver and goals in this maze. Try a larger map or fewer goals.';
+      gridFeedback(message);
+      return accepted;
+    }
+    const renderSwitches = bindSwitches(element, controls);
+    const renderAll = () => {
+      gridFeedback();
+      renderSwitches();
+      renderCourse();
+      for (const render of refresh) render();
+      this.speedShown = controls.preferences.playback ?? defaultPlayback(controls.drive.map);
+      this.playback.render(this.speedShown);
+    };
+    controls.onVehicleChange = renderAll;
+    renderAll();
     element('settings-reset').onclick = () => {
-      for (const slider of sliders) slider.reset();
-      trees.checked = auto.checked = true;
-      controls.configure({ tree: true, autoCourse: true, playback: undefined });
-      resetCount();
-      this.speedShown = null;
+      if (applyCourse({
+        ...SWITCH_DEFAULTS, playback:undefined, samples:SEARCH.samplesPerFrame,
+        goalCount:COURSE.goalsPerMaze, ...vehicleDefaults(controls.preferences.vehicle),
+      }, {resetMap:true})) renderAll();
     };
     element('settings-toggle').onclick = () => {
       if (plots.open) plots.setOpen(false);
-      curvature.render(controls.curvature());
+      renderAll();
       dialog.showModal();
     };
     element('settings-close').onclick = () => dialog.close();
@@ -122,15 +204,13 @@ export class PlannerSettings {
   }
 
   update(state) {
-    // Follow the automatic map scale until the user chooses a clock rate.
-    const speed = this.controls.preferences.playback ?? SIMULATION.playbackRate * state.scale;
+    const speed = this.controls.preferences.playback ?? defaultPlayback(state.map);
     if (speed !== this.speedShown) {
       this.playback.render(speed);
       this.speedShown = speed;
     }
     const blocked = state.blocked.indexOf(true);
-    const message = state.overLimit ? 'Paused. Raise the curvature limit or move the arrow.'
-      : blocked === 0 ? 'Paused. Reduce wall clearance or move the arrow.'
+    const message = blocked === 0 ? 'Paused. Reduce wall clearance or move the driver.'
       : blocked === 1 ? 'Paused. Reduce wall clearance or move the goal.' : '';
     if (message !== this.message) {
       this.message = message;

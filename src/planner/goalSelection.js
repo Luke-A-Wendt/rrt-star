@@ -3,9 +3,9 @@
 import { toSegmentSquared } from '../angledClearance.js';
 import { driveMaps } from '../driveMaps.js';
 import { goalCandidates } from '../randomPoses.js';
-import { steering } from '../steering.js';
+import { poseFree } from '../steering/vehicleSweep.js';
 import { detourFilter, visibilityPath } from '../visibilityGraph.js';
-import { cellIndex, distance } from './geometry.js';
+import { cellIndex, distance, toTreePose } from './geometry.js';
 
 const MAX_CANDIDATES = 48;
 const MAX_CHECKS = 16;
@@ -59,16 +59,16 @@ export function goalScore(state, p) {
 
 export function chooseNextGoal(state, index) {
   const { waypoints, fixedWalls, rand, clearance, lattice } = state;
-  const board = driveMaps[state.map];
+  const board = state.board ?? driveMaps[state.map];
   const fallback = waypoints[index];
   const from = waypoints[index - 1], after = waypoints[index + 1];
   const passesGrid = detourFilter(board, lattice, state, after ? [from, after] : [from]);
   // An edited endpoint or tighter clearance can invalidate the old plan.
-  const usable = steering.free(state, fallback.x, fallback.y) && passesGrid(fallback);
+  const usable = poseFree(state, toTreePose(fallback)) && passesGrid(fallback);
   const baseline = usable ? goalScore(state, fallback) : -Infinity;
   const choices = [];
   let sampled = 0;
-  for (const pose of goalCandidates(board, fixedWalls, waypoints, index, rand, clearance)) {
+  for (const pose of goalCandidates(board, fixedWalls, waypoints, index, rand, clearance, state.vehicle)) {
     if (passesGrid(pose)) {
       const score = goalScore(state, pose);
       if (score > baseline) choices.push({pose, score});

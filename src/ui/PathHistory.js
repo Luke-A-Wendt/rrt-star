@@ -1,8 +1,10 @@
 // Distance is unsigned travel in metres, including reverse. Steering values
 // retain the solver's signed-distance convention in either gear.
+import { hasBody } from '../vehicles.js';
 import { wallGapSquared } from '../angledClearance.js';
 import { driveMaps } from '../driveMaps.js';
 import { VIEW_HEIGHT, WALL_INSET } from '../settings.js';
+import { vehicleClearance } from '../steering/vehicleSweep.js';
 import { steering } from '../steering.js';
 
 const MAX_SAMPLES = 65536;
@@ -48,21 +50,26 @@ export class PathHistory {
     this.samples = [];
   }
 
-  startsNewTrip({ trip, map }) {
-    return trip !== this.trip || map !== this.map || trip.distance < this.distance;
+  startsNewTrip({ trip, map, vehicle }) {
+    return vehicle !== this.vehicle || trip !== this.trip || map !== this.map || trip.distance < this.distance;
   }
 
   update(state) {
     const { trip, fixedWalls, map, a, b, drivenSteps } = state;
     const reset = this.startsNewTrip(state);
-    const wallsChanged = map !== this.map || fixedWalls !== this.clearance?.walls;
+    const wallsChanged = state.vehicle !== this.vehicle || map !== this.map || fixedWalls !== this.clearance?.walls;
     const limitsChanged = a !== this.a || b !== this.b || this.minimumGap !== state.clearance;
     this.minimumGap = state.clearance;
     this.a = a;
     this.b = b;
     if (!reset && !wallsChanged && trip.distance === this.distance) return limitsChanged;
 
-    if (wallsChanged) this.clearance = new Clearance(driveMaps[map], fixedWalls);
+    if (wallsChanged) {
+      this.vehicle = state.vehicle;
+      this.clearance = hasBody(state)
+        ? { walls: fixedWalls, at: p => vehicleClearance(state, p.x, p.y, p.h, p.k) }
+        : new Clearance(state.board ?? driveMaps[map], fixedWalls);
+    }
     if (reset) {
       this.trip = trip;
       this.map = map;
@@ -94,7 +101,7 @@ export class PathHistory {
   }
 
   appendStep({ piece, pose }, ppm) {
-    // As in the map trail, the gear belongs to the segment ending at
+    // The gear belongs to the segment ending at
     // each sample. One frame can contain pieces driven in different gears.
     const { path, length, sig: gear } = piece;
     const count = path.length / 2 - 1;
@@ -114,6 +121,8 @@ export class PathHistory {
       const point = i === count && pose ? pose : {
         x: path[2 * i] / ppm,
         y: (VIEW_HEIGHT - path[2 * i + 1]) / ppm,
+        h: steering.heading(piece, t),
+        k: steering.curvature(piece, t),
       };
       this.samples.push({
         s: this.distance + length * t, gear,

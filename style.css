@@ -262,7 +262,7 @@ canvas {
   width: 0;
 }
 
-/* Plot disclosure between the steering slider and the map selector. */
+/* Plot disclosure between the steering slider and the grid selector. */
 .map-rocker, #settings-toggle, #plot-toggle {
   display: grid;
   place-content: center;
@@ -315,10 +315,15 @@ canvas {
   overflow: hidden;
 }
 
-.map-rocker::before {
-  content: "";
-  height: 100%;
-  border-left: 1px solid #b4b4b4;
+#grid-distance {
+  font: 500 1rem/20px var(--mono);
+  letter-spacing: -.04em;
+  color: #045fa6;
+  white-space: nowrap;
+}
+
+.map-rocker > :is(output, span) {
+  pointer-events: none;
 }
 
 .map-rocker button {
@@ -336,8 +341,8 @@ canvas {
   touch-action: manipulation;
 }
 
-#map-decrease { left: 0; }
-#map-increase { right: 0; }
+#map-decrease { left: 0; justify-items: start; padding-left: 7%; }
+#map-increase { right: 0; justify-items: end; padding-right: 7%; }
 .map-rocker button:focus-visible { outline-offset: -3px; }
 .map-rocker button:disabled { cursor: default; }
 .map-rocker button:disabled svg { stroke: #aaa; }
@@ -363,6 +368,10 @@ canvas {
     border-radius: 14px;
   }
 
+  .map-rocker svg { width: 21px; }
+  #map-decrease { padding-left: 4%; }
+  #map-increase { padding-right: 4%; }
+  #grid-distance { font-size: .84rem; }
   .setting, #field-v {
     font-size: .875rem;
   }
@@ -440,7 +449,7 @@ canvas {
     min-height: 49px;
   }
 
-  .ticks {
+  .dock .ticks {
     display: none;
   }
 }
@@ -606,7 +615,7 @@ canvas {
   color: #545454;
 }
 
-.settings-body #constraint-warning {
+.settings-body #constraint-warning, .settings-body #grid-warning {
   color: var(--ink);
   border-inline-start: 3px solid var(--ink);
   padding-inline-start: 9px;
@@ -628,6 +637,15 @@ canvas {
   padding-top: 9px;
 }
 
+/* Put the scale below the right-hand slider without offsetting its rail. */
+.control-grid .ticks {
+  grid-column: 2;
+  margin-bottom: 5px;
+}
+
+.settings-body #grid-help { margin-bottom: 0; }
+.settings-body #grid-map { color: #045fa6; }
+
 .control label, .switches label {
   font-size: .9rem;
   line-height: 1.25;
@@ -647,6 +665,12 @@ canvas {
 }
 
 .switches label:only-child { grid-column: 1/-1; }
+
+.path-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+
+@media (max-width: 560px) {
+  .path-options { grid-template-columns: 1fr; }
+}
 
 .switches label {
   display: flex;

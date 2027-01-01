@@ -1,6 +1,7 @@
 // Steering API for the search trees, route playback and map checks.
 // Poses use metres and counterclockwise radians. Only edge.path uses
 // logical pixels, with y increasing downwards from the top of the map.
+import { hasBody } from './vehicles.js';
 import { DEFAULT_PPM, VIEW_HEIGHT } from './settings.js';
 import {
   bounds, curvature, defaults, heading, price, rate, signCost,
@@ -11,6 +12,7 @@ import {
   GAUSS_OFFSET, LOCAL_REACH,
 } from './steering/clearance.js';
 import { edgeCost, edgeTiming, speedAt } from './steering/timing.js';
+import { VehicleSweep } from './steering/vehicleSweep.js';
 import { solveConnection } from './steering/connection.js';
 
 const { abs, ceil, cos, hypot, max, sin } = Math;
@@ -25,6 +27,16 @@ const POSITION_TOLERANCE = 2e-5;
 const JOIN_TOLERANCE = 1e-7; // heading (rad) and curvature (m⁻¹)
 const LIMIT_BUFFER = 1e-10; // relative, to enforce strict inequalities
 
+export function withinCurvature(k, limit) {
+  return abs(k) < limit * (1 - LIMIT_BUFFER);
+}
+
+export function withinSteeringLimits(state, edge) {
+  // A finite curvature bound excludes changing heading at zero distance.
+  return edge.length > 0 && Number.isFinite(edge.length) &&
+    withinCurvature(edge.peakK, state.a) && edge.peakU < state.b * (1 - LIMIT_BUFFER);
+}
+
 // Each way of proposing an edge goes through the same trace routine.
 // Failure returns null, including a failed numerical solve.
 function connect(state, from, to, sig, limit = Infinity, weightedBudget = Infinity) {
@@ -38,6 +50,16 @@ function extend(state, from, sig, length, endCurvature) {
   return trace(state, from, {
     sig, length, h: from.h,
     a: 2 * half * from.k, b: half * (endCurvature - from.k), c: 0, d: 0,
+  });
+}
+
+// Integrate a terminal steering release in reverse travel order. From the
+// goal the curvature grows quadratically, so both k and dk/ds start at zero.
+// Reversing this edge gives k(t) = -sig * length * entryRate * (1-t)² / 2.
+export function traceArrivalBackwards(state, goal, sig, length, entryRate) {
+  return trace(state, goal, {
+    sig: -sig, length, h: goal.h,
+    a: 0, b: 0, c: length * length * entryRate / 6, d: 0,
   });
 }
 
@@ -62,7 +84,7 @@ function portion(state, from, edge, lo, hi) {
 function trace(state, from, edge, to, budget = Infinity) {
   if (!(edge.length > 0 && Number.isFinite(edge.length) && abs(edge.sig) === 1)) return null;
   bounds(edge);
-  if (!(edge.peakK < state.a * (1 - LIMIT_BUFFER) && edge.peakU < state.b * (1 - LIMIT_BUFFER))) return null;
+  if (!withinSteeringLimits(state, edge)) return null;
 
   // Each individual integral is a lower bound on the integral of
   // the maximum. Never prune with a sum of simultaneous restrictions.
@@ -82,7 +104,9 @@ function trace(state, from, edge, to, budget = Infinity) {
 // Over an arc of length ds the deviation from a straight chord is at
 // most peakK * ds² / 8. Inflate each collision check by this amount.
 function integrate(state, from, edge, to, budget) {
-  const maxStep = edge.sig < 0 ? REVERSE_STEP : FORWARD_STEP;
+  const nominalStep = edge.sig < 0 ? REVERSE_STEP : FORWARD_STEP;
+  // Keep the two-point integration accurate on very sharp vehicle arcs.
+  const maxStep = hasBody(state) ? Math.min(nominalStep, 0.12 / edge.peakK) : nominalStep;
   const count = max(2, ceil(edge.length / maxStep));
   const ds = edge.sig * edge.length / count;
   const margin = edge.peakK * ds * ds / 8 + TRACE_MARGIN;
@@ -97,6 +121,7 @@ function integrate(state, from, edge, to, budget) {
   const deviation = edge.peakK ? margin : 0;
   path[0] = x * ppm;
   path[1] = VIEW_HEIGHT - ppm * y;
+  const sweep = hasBody(state) ? new VehicleSweep(state, edge, count, x, y) : null;
   const offset = GAUSS_OFFSET / count;
   for (let i = 0; i < count; i++) {
     const midpoint = (i + 0.5) / count;
@@ -104,7 +129,7 @@ function integrate(state, from, edge, to, budget) {
     const angleB = heading(edge, midpoint + offset);
     const nextX = x + 0.5 * ds * (cos(angleA) + cos(angleB));
     const nextY = y + 0.5 * ds * (sin(angleA) + sin(angleB));
-    const cost = grid
+    const cost = sweep ? sweep.chordCost(x, y, nextX, nextY, peaks, i) : grid
       ? chordCost(grid, frame, x, y, nextX, nextY, margin, peaks, i, deviation)
       : unindexedChordCost(state, x, y, nextX, nextY, margin, peaks, i, deviation);
     if (cost < 0) return null;
@@ -140,10 +165,12 @@ function recheck(state, edge) {
   const peaks = new Float64Array(count);
   const deviation = edge.peakK ? edge.peakK * ds * ds / 8 + TRACE_MARGIN : 0;
   let x = path[0] / ppm, y = (VIEW_HEIGHT - path[1]) / ppm, exposure = 0;
+  const sweep = hasBody(state) ? new VehicleSweep(state, edge, count, x, y) : null;
   for (let i = 2; i < path.length; i += 2) {
     const nextX = path[i] / ppm;
     const nextY = (VIEW_HEIGHT - path[i + 1]) / ppm;
-    const cost = chordCost(state.wallIndex, state.limits, x, y, nextX, nextY, margin, peaks, i / 2 - 1, deviation);
+    const cost = sweep ? sweep.chordCost(x, y, nextX, nextY, peaks, i / 2 - 1)
+      : chordCost(state.wallIndex, state.limits, x, y, nextX, nextY, margin, peaks, i / 2 - 1, deviation);
     if (cost < 0) return null;
     exposure += cost;
     x = nextX;
