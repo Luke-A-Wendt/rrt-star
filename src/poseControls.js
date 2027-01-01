@@ -8,10 +8,28 @@ import { gridSquareMetres } from './render/board.js';
 import { randomCourse } from './randomPoses.js';
 import { driverPose } from './planner/waypoints.js';
 import { seededRandom } from './seededRandom.js';
-import { COURSE, GRID_SIZES, INTERACTION, LIMITS, SIMULATION, SWITCH_DEFAULTS } from './settings.js';
+import {
+  COURSE, GRID_SIZES, INTERACTION, LIMITS, OVERVIEW_SIZES, SIMULATION, SWITCH_DEFAULTS, WALL_GRID,
+} from './settings.js';
 
-const MAP_ORDER = Object.keys(driveMaps);
+const MAP_BY_LEVEL = new Map(Object.entries(driveMaps).map(([key, board]) => [board.scale, key]));
+const MAX_LEVEL = Math.max(...MAP_BY_LEVEL.keys());
 const FRACTIONS = ['⅛', '¼', '½'];
+
+// One overview square spans level × pitch / WALL_GRID metres. When the
+// dock changes, keep the requested pitch as long as a maze template fits.
+function forSquare(square, pitch) {
+  const level = Math.max(1, Math.min(MAX_LEVEL, square * WALL_GRID / pitch));
+  return { map: MAP_BY_LEVEL.get(level), gridSize: square * WALL_GRID / level };
+}
+
+// A settings edit takes precedence over the template, so a requested
+// wall spacing is preserved even at the ends of the overview range.
+function forPitch(pitch, preferredMap) {
+  const square = driveMaps[preferredMap].scale * pitch / WALL_GRID;
+  const bounded = Math.max(OVERVIEW_SIZES[0], Math.min(OVERVIEW_SIZES.at(-1), square));
+  return forSquare(bounded, pitch);
+}
 
 // Compensate for the clockwise view rotation when moving a marker.
 // Shift + arrow still turns the heading by the same signed angle.
@@ -78,7 +96,9 @@ class PlannerControls {
     };
     this.slider.field.oninput = this.slider.field.onchange = () => this.setCurvature(this.slider.value);
     this.onMapChange = onMapChange;
-    this.load(COURSE.defaultMap);
+    this.preferredPitch = this.preferences.gridSize;
+    this.preferredMap = COURSE.defaultMap;
+    this.load(forPitch(this.preferredPitch, this.preferredMap).map);
     // Old links stored a fixed map size. Grid-relative levels are local to a run.
     if (new URLSearchParams(location.search).has('map')) {
       try {
@@ -90,19 +110,28 @@ class PlannerControls {
       }
     }
 
-    const resize = step => {
-      const map = MAP_ORDER[MAP_ORDER.indexOf(this.drive.map) + step];
-      if (map && this.load(map)) onMapChange();
-    };
-    this.smaller.onclick = () => resize(-1);
-    this.larger.onclick = () => resize(1);
+    this.smaller.onclick = () => this.resize(-1);
+    this.larger.onclick = () => this.resize(1);
   }
 
-  load(map, course) {
+  resize(step) {
+    const square = OVERVIEW_SIZES[OVERVIEW_SIZES.indexOf(this.square) + step];
+    if (!square) return;
+    const { vehicle, clearance } = this.preferences;
+    const minimum = minimumGridSize(vehicle, clearance);
+    const pitch = Math.max(this.preferredPitch, minimum);
+    const { map, gridSize } = forSquare(square, pitch);
+    if (gridSize < minimum) return;
+    if (!this.load(map, null, { ...this.preferences, gridSize })) return;
+    this.preferredMap = map;
+    this.onMapChange();
+  }
+
+  load(map, course, preferences = this.preferences) {
     if (!course) {
       const board = driveMaps[map];
-      const { clearance, vehicle, gridSize } = this.preferences;
-      const poseCount = this.preferences.goalCount + 1;
+      const { clearance, vehicle, gridSize } = preferences;
+      const poseCount = preferences.goalCount + 1;
       const previous = this.drive?.map === map ? this.drive : board;
       // Compare against the last generated layout, but leave any custom
       // obstacles behind when selecting a different vehicle.
@@ -113,6 +142,7 @@ class PlannerControls {
       course = generate(Math.random) ?? generate(seededRandom(42));
       if (!course) return false;
     }
+    this.preferences = preferences;
     const revision = ++this.revision;
     this.drive = {
       map, poses: course.poses, walls: course.walls, edit: revision, wallEdit: revision,
@@ -128,19 +158,20 @@ class PlannerControls {
   }
 
   mapDimensions(gridSize) {
-    return dimensions(gridBoard(driveMaps[this.drive.map], gridSize), this.landscape);
+    const { map } = forPitch(gridSize, this.preferredMap);
+    return dimensions(gridBoard(driveMaps[map], gridSize), this.landscape);
   }
 
   updateMapLabel() {
     const { map } = this.drive;
-    const index = MAP_ORDER.indexOf(map);
     const board = boardForWalls(driveMaps[map], this.drive.walls);
     const label = dimensions(board, this.landscape);
-    const distance = gridSquareMetres(board.scale) + ' m';
+    this.square = gridSquareMetres(board.scale);
+    const distance = this.square + ' m';
     if (this.gridDistance.textContent !== distance) this.gridDistance.textContent = distance;
     this.size.textContent = label;
-    this.smaller.disabled = index === 0;
-    this.larger.disabled = index === MAP_ORDER.length - 1;
+    this.smaller.disabled = this.square === OVERVIEW_SIZES[0];
+    this.larger.disabled = this.square === OVERVIEW_SIZES.at(-1);
     const description = distance + ' per overview square · ' + label;
     this.smaller.title = (this.smaller.disabled ? 'Minimum grid size' : 'Decrease grid size') + ' · ' + description;
     this.larger.title = (this.larger.disabled ? 'Maximum grid size' : 'Increase grid size') + ' · ' + description;
@@ -176,23 +207,23 @@ class PlannerControls {
     const switching = vehicle !== previous.vehicle;
     if (switching) Object.assign(next, vehicleDefaults(vehicle));
     if (!GRID_SIZES.includes(next.gridSize) || next.gridSize < minimumGridSize(vehicle, next.clearance)) return false;
-    // Grid edits keep the level. A fresh vehicle always starts at level one.
-    const map = switching || resetMap ? COURSE.defaultMap : this.drive.map;
-    this.preferences = next;
-    if (!switching && map === this.drive.map && goalCount === previous.goalCount && next.gridSize === previous.gridSize) {
+    const preferredMap = switching || resetMap ? COURSE.defaultMap : this.preferredMap;
+    const setPitch = switching || resetMap || 'gridSize' in changes;
+    const map = setPitch ? forPitch(next.gridSize, preferredMap).map : this.drive.map;
+    const regenerate = switching || map !== this.drive.map ||
+      goalCount !== previous.goalCount || next.gridSize !== previous.gridSize;
+    if (regenerate) {
+      // Install the new maze and its preferences only after successful placement.
+      if (!this.load(map, null, next)) return false;
+    } else {
+      this.preferences = next;
       this.drive = { ...this.drive, ...changes };
-      if ('curvature' in changes) this.renderCurvature();
-      return true;
     }
-
-    // Install a validated maze and its settings together, even in manual mode.
-    if (!this.load(map)) {
-      this.preferences = previous;
-      return false;
-    }
-    this.renderCurvature();
+    this.preferredMap = preferredMap;
+    if (setPitch) this.preferredPitch = next.gridSize;
+    if (regenerate || 'curvature' in changes) this.renderCurvature();
     if (switching) this.onVehicleChange?.();
-    this.onMapChange();
+    if (regenerate) this.onMapChange();
     return true;
   }
 

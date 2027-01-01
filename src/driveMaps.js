@@ -1,5 +1,5 @@
-// Map order is also the order of the size button. Dimensions here
-// are for Point at its default grid spacing.
+// Each template defines a maze density at the reference wall spacing.
+// The same template may be used at several overview scales.
 import { BASE_WIDTH, BASE_HEIGHT, DEFAULT_PPM, SIMULATION, WALL_GRID, WALL_THICKNESS, WALL_INSET } from './settings.js';
 import { laneCentres } from './guideLayout.js';
 import { seededRandom } from './seededRandom.js';

@@ -1,4 +1,4 @@
-// The main grid control overrides a vehicle's recommended maze spacing.
+// Obstacle spacing is measured between wall centerlines.
 // Older wall snapshots can still carry their original physical dimensions.
 import { BASE_WIDTH, BASE_HEIGHT, COURSE, DEFAULT_PPM, GRID_SIZES, LIMITS, WALL_GRID, WALL_THICKNESS } from './settings.js';
 import { vehicleDefaults } from './vehicleDefaults.js';
@@ -40,7 +40,7 @@ export function boardForWalls(base, walls) {
   return width === base.width ? base : frame(width);
 }
 
-// Point starts with 6 × 8.4 pitches at 4 m. Keep the same footprint
+// The first template spans 6 × 8.4 pitches. Keep the same footprint
 // in cells at each level, without rescaling vehicles, walls or clearance.
 export function gridBoard(base, pitch) {
   if (pitch === WALL_GRID) return base;

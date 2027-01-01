@@ -23,8 +23,9 @@ export const SWITCH_DEFAULTS = Object.freeze({
 });
 
 export const GRID_SIZES = Object.freeze([1, 2, 4, 8, 16, 32, 64]);
+export const OVERVIEW_SIZES = Object.freeze([2, 4, 8, 16, 32, 64]);
 export const COURSE = Object.freeze({
-  defaultMap: 'rooms', // smallest level, 24 × 33.6 m for Point at 4 m
+  defaultMap: 'rooms', // preferred obstacle density before applying the overview limits
   goalsPerMaze: 1,
   minGoals: 1,
   maxGoals: 16,

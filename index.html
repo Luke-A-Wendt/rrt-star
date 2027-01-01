@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#e5e5e5">
 <title>RRT* Path Planner</title>
-<meta name="description" content="Explore curvature-constrained vehicles with a bidirectional RRT* planner across five maze sizes. Adjust curvature, move the driver or goal, or cut the search trees.">
+<meta name="description" content="Explore curvature-constrained vehicles with a bidirectional RRT* planner at six grid sizes from 2 to 64 m. Adjust curvature, move the driver or goal, or cut the search trees.">
 <link rel="icon" type="image/svg+xml" href="./mark.svg">
 <link rel="preload" as="font" type="font/woff2" href="./fonts/manrope.woff2" crossorigin>
 <link rel="stylesheet" href="./header.css">
@@ -72,12 +72,12 @@
    <button type="button" id="map-decrease" aria-label="Decrease grid size" aria-describedby="grid-distance map-size" disabled>
     <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 6.5l7 7 7-7"/></svg>
    </button>
-   <output id="grid-distance" aria-label="Grid size in metres per square" aria-live="polite">1 m</output>
+   <output id="grid-distance" aria-label="Grid size in metres per square" aria-live="polite">2 m</output>
    <button type="button" id="map-increase" aria-label="Increase grid size" aria-describedby="grid-distance map-size">
     <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 13.5l7-7 7 7"/></svg>
    </button>
    <span aria-hidden="true">Grid Size</span>
-   <span id="map-size" hidden>24 × 33.6 m</span>
+   <span id="map-size" hidden>48 × 67.2 m</span>
   </div>
   <button type="button" id="settings-toggle" aria-label="Planner settings" aria-haspopup="dialog" aria-controls="settings" title="Planner settings">
    <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -119,7 +119,7 @@
     <div class="ticks" aria-hidden="true"><span>1</span><span>2</span><span>4</span><span>8</span><span>16</span><span>32</span><span>64</span></div>
    </div>
    <p id="grid-help"><span id="grid-model"></span> Minimum grid <strong id="grid-minimum"></strong> · Default <span id="grid-default"></span> · Maximum <span id="grid-maximum"></span>.</p>
-   <p id="grid-hint">Changing grid size resizes the map and starts a new maze.</p>
+   <p id="grid-hint">Changing obstacle spacing starts a new maze and may resize the map.</p>
    <p id="grid-map" role="status" hidden></p>
    <p id="grid-warning" role="status" hidden></p>
    <p id="constraint-warning" role="status" hidden></p>

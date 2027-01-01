@@ -123,6 +123,7 @@ export class PlannerSettings {
     element('grid-maximum').textContent = metres(COURSE.maxGridSize);
     const gridMap = element('grid-map');
     const gridHint = element('grid-hint');
+    const normalHint = gridHint.textContent;
     const gridWarning = element('grid-warning');
     function gridFeedback(warning = '', preview = '') {
       gridHint.hidden = !!(warning || preview);
@@ -162,6 +163,8 @@ export class PlannerSettings {
         : 'Point has zero width.';
       gridMinimum.textContent = metres(minimumGridSize(vehicle, clearance));
       gridDefault.textContent = metres(mazePitch(vehicle));
+      gridHint.textContent = gridSize === controls.preferredPitch ? normalHint :
+        'Obstacle spacing adjusted from ' + metres(controls.preferredPitch) + ' to fit this grid.';
     }
     function applyCourse(changes, {resetMap = false} = {}) {
       const warning = fitWarning({...controls.preferences, ...changes});
