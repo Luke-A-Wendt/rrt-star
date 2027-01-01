@@ -223,20 +223,6 @@ canvas {
   box-shadow: 0 0 0 1px #076dbf,0 2px 4px #00000033;
 }
 
-.ticks {
-  display: flex;
-  justify-content: space-between;
-  padding: 0 10px;
-  color: #5a5a5a;
-  font: .8125rem/1 var(--mono);
-}
-
-.ticks span {
-  display: flex;
-  justify-content: center;
-  width: 0;
-}
-
 /* Separate tap targets leave the centre of the scale safe to read. */
 .grid-stepper, #settings-toggle, #plot-toggle {
   display: grid;
@@ -573,12 +559,6 @@ canvas {
   align-items: end;
   column-gap: 6px;
   padding-top: 9px;
-}
-
-/* Put the scale below the right-hand slider without offsetting its rail. */
-.control-grid .ticks {
-  grid-column: 2;
-  margin-bottom: 5px;
 }
 
 .settings-body #grid-help { margin-bottom: 0; }
