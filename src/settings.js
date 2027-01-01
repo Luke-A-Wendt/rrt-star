@@ -28,7 +28,7 @@ export const OVERVIEW_SIZES = GRID_SIZES;
 export const MIN_DEFAULT_SQUARE = 2; // 1 m is available as a manual step
 export const COURSE = Object.freeze({
   defaultMap: 'rooms', // preferred obstacle density before applying the overview limits
-  goalsPerMaze: 1,
+  goalsPerMaze: 16,
   minGoals: 1,
   maxGoals: 16,
   minGridSize: GRID_SIZES[0],
