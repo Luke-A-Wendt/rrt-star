@@ -57,5 +57,8 @@ export function buildWalls(board, grid) {
     walls.push(rect);
   }
   if (reopened) grid.links = connect(grid, grid.mask, grid.blocked).links;
+  // A single row or column has no internal partitions. Keep its metric
+  // frame and snap spacing even when there is no rectangle to carry them.
+  if (!walls.length) layouts.set(walls, grid);
   return walls;
 }

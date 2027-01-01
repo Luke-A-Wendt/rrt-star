@@ -48,7 +48,7 @@ export function gridFor(board, walls = board.walls ?? [], clearance = LIMITS.wal
   if (saved?.board === board && (saved.r === clearance || !saved.grid.extras?.length)) return saved.grid;
   // Recover connectivity after an edit. Removing a long wall reopens
   // every lane it crossed. Hand-drawn walls are tested independently.
-  const source = layoutOf(walls.find(layoutOf));
+  const source = layoutOf(walls) ?? layoutOf(walls.find(layoutOf));
   const grid = source ?? { ...(board.lattice ?? emptyGrid(board)), wallRuns: [] };
   const present = new Set(walls);
   const wallRuns = grid.wallRuns.filter(run => present.has(run.rect));
@@ -90,7 +90,8 @@ export function validateEdit(board, walls, state) {
 // walls stay in world coordinates, so a new grid must retest crossings.
 export function randomWalls(board, current = board.walls ?? [], random = Math.random, clearance = LIMITS.wallClearance, pitch = board.pitch) {
   if (pitch === undefined && !board.lattice) pitch = WALL_GRID;
-  const old = pitch !== undefined && !current.some(layoutOf) ? null : gridFor(board, current, clearance);
+  const old = pitch !== undefined && !layoutOf(current) && !current.some(layoutOf)
+    ? null : gridFor(board, current, clearance);
   const sameGrid = old?.pitch === pitch && (pitch === undefined ||
     old.xLines.at(-1) === board.width && old.yLines.at(-1) === board.height);
   const layout = sameGrid ? old : pitch === undefined ? board.lattice : obstacleGrid(board, pitch);
@@ -106,8 +107,10 @@ export function randomWalls(board, current = board.walls ?? [], random = Math.ra
     if (sameGrid && old.mask[i] !== mask[i]) changed++;
     if (mask[i]) closed++;
   }
-  if (!available || closed < available * MIN_WALL_FRACTION ||
-      sameGrid && changed < available * MIN_CHANGED_FRACTION) return null;
+  // Across a single lane, every possible divider disconnects the course.
+  const singleLane = layout.cols === 1 || layout.rows === 1;
+  if (!singleLane && (!available || closed < available * MIN_WALL_FRACTION ||
+      sameGrid && changed < available * MIN_CHANGED_FRACTION)) return null;
   walls.push(...extras);
   snapshots.set(walls, { board, grid, r: clearance });
   return walls;

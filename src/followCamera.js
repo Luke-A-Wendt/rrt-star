@@ -1,4 +1,4 @@
-// Manual zoom is stored in metres per vehicle until Plots closes.
+// Manual zoom is stored in metres per vehicle until Focus closes.
 // The automatic fit follows the marker as the vehicle bends or the pane resizes.
 import { shortSidePixels } from './mapView.js';
 import { markerFit } from './render/goalHandle.js';

@@ -6,6 +6,7 @@ import {black, blueInk, orangeInk, disc, stroke, fill} from './canvas.js';
 
 const MIN_RADIUS = 40;
 const BODY_MARGIN = 13;
+const DEFAULT_RING_FRACTION = .66; // diameter relative to the shorter side of the Focus pane
 const GRIP_INSET = 13;
 const FIT_INSET = GRIP_INSET + 1; // leaves 2 CSS pixels beyond the outlined heading tip
 const MIN_FIT_SIDE = 2 * (MIN_RADIUS + FIT_INSET);
@@ -28,10 +29,17 @@ function markerReach(vehicle, k) {
 // footprint scales with the map, while the rim and grip margins stay in CSS pixels.
 export function markerFit(vehicle, k, shortSide) {
   const reach = markerReach(vehicle, k);
-  if (!reach) return {initial: INTERACTION.pointSpan, closest: INTERACTION.minPointSpan};
   const side = Math.max(MIN_FIT_SIDE, shortSide);
+  const radius = Math.max(MIN_RADIUS, side * DEFAULT_RING_FRACTION / 2);
+  if (!reach) {
+    // Invert the Point ring's zoom rule without changing its manual scale.
+    return {
+      initial: INTERACTION.pointSpan * (side / 2 - FIT_INSET) / radius,
+      closest: INTERACTION.minPointSpan,
+    };
+  }
   return {
-    initial: reach * side / (side / 2 - FIT_INSET - BODY_MARGIN),
+    initial: reach * side / (radius - BODY_MARGIN),
     closest: reach * side / (side / 2 - 3), // manual zoom still keeps the body in view
   };
 }

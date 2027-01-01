@@ -23,7 +23,9 @@ export const SWITCH_DEFAULTS = Object.freeze({
 });
 
 export const GRID_SIZES = Object.freeze([1, 2, 4, 8, 16, 32, 64]);
-export const OVERVIEW_SIZES = Object.freeze([2, 4, 8, 16, 32, 64]);
+// Both controls offer the same distances but store independent selections.
+export const OVERVIEW_SIZES = GRID_SIZES;
+export const MIN_DEFAULT_SQUARE = 2; // 1 m is available as a manual step
 export const COURSE = Object.freeze({
   defaultMap: 'rooms', // preferred obstacle density before applying the overview limits
   goalsPerMaze: 1,
@@ -56,7 +58,6 @@ export const COSTS = Object.freeze({
   shift: 16, // seconds per gear change in the route objective
   slow: 2, // reference pace near a wall, before the inverse gap factor
   curveCost: 4, // 0.25 m/s at maximum curvature
-  rateCost: 2, // 0.5 m/s at maximum curvature rate
 });
 
 export const SEARCH = Object.freeze({
@@ -78,7 +79,7 @@ export const INTERACTION = Object.freeze({
   retryCourseMs: 1000,
   noticeMs: 1800,
   focusSpan: 12, // fallback metric span for a view without a vehicle camera
-  pointSpan: 4, // one maze cell across the short side in Point mode
+  pointSpan: 4, // reference span in metres for the Point ring at full fit
   minPointSpan: 1.5,
   maxFocusSpan: 24,
   plotSpan: 10, // metres of travel shown on all three plots at every map size
@@ -92,13 +93,13 @@ export const INTERACTION = Object.freeze({
   headingStep: 5, // degrees per keypress
 });
 
-// Geometry and hit testing stay in logical portrait coordinates. MapView
-// projects them to the landscape or portrait canvas at display resolution.
-export const VIEW_WIDTH = 1200;
-export const VIEW_HEIGHT = 1680;
-export const DEFAULT_PPM = 50;
+// The base map spans whole one-metre squares. Derive both logical
+// dimensions from that grid so rendering and hit testing agree.
 export const BASE_WIDTH = 24;
-export const BASE_HEIGHT = 33.6;
+export const BASE_HEIGHT = 34;
+export const DEFAULT_PPM = 50;
+export const VIEW_WIDTH = BASE_WIDTH * DEFAULT_PPM;
+export const VIEW_HEIGHT = BASE_HEIGHT * DEFAULT_PPM;
 
 // The finest line is one metre on the base map. An overview doubles its
 // physical spacing with each map size. The follow camera stays in base units.

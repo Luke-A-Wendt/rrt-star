@@ -41,13 +41,11 @@ for (const [x, weight] of HALF_RULE) {
   }
 }
 
-// A path must take at least L / gearSpeed seconds,
-// and at least A/L from each steering limit (Jensen’s inequality).
-// In equivalent metres, minimize max(L, A/L) over feasible lengths.
-function lowerBound(state, sig, turn, deltaK, distance, envelope) {
-  const A = max((state.curveCost ?? defaults.curveCost) * (turn / state.a) ** 2,
-                (state.rateCost ?? defaults.rateCost) * (deltaK / state.b) ** 2)
-            / signCost(sig, state);
+// In equivalent metres, gear speed gives a lower bound of L and
+// curvature gives A/L by Jensen's inequality. Minimize the larger bound
+// over the allowed length interval.
+function lowerBound(state, sig, turn, distance, envelope) {
+  const A = (state.curveCost ?? defaults.curveCost) * (turn / state.a) ** 2 / signCost(sig, state);
   const optimum = max(distance, min(envelope, sqrt(A)));
   return max(optimum, A / optimum);
 }
@@ -68,7 +66,7 @@ export function solveConnection(state, from, to, sig, limit, budget) {
   const envelope = min(limit, distance * MAX_LENGTH_RATIO);
   if (abs(turn) > state.a * envelope || abs(deltaK) > state.b * envelope) return null;
   if (Number.isFinite(budget) &&
-      lowerBound(state, sig, turn, deltaK, distance, envelope) > budget + BUDGET_EPSILON) return null;
+      lowerBound(state, sig, turn, distance, envelope) > budget + BUDGET_EPSILON) return null;
 
   return shoot(from, to, sig, limit, distance, start, end, turn);
 }

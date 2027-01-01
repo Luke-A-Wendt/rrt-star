@@ -109,7 +109,6 @@ export class PlannerSettings {
     bind('speed-forward', 'forwardCost', SPEEDS, ' m/s', undefined, 1);
     bind('speed-reverse', 'reverseCost', SPEEDS, ' m/s', undefined, 1);
     bind('speed-k', 'curveCost', SPEEDS, ' m/s', undefined, 1);
-    bind('speed-rate', 'rateCost', SPEEDS, ' m/s', undefined, 1);
     bind('speed-wall', 'slow', WALL_SPEEDS, ' m/s', undefined, WALL_SPEED_FACTOR);
     bind('shift-time', 'shift', SHIFT_TIMES, ' s');
     bind('search-samples', 'samples', SAMPLES, '', SEARCH.samplesPerFrame);
@@ -123,7 +122,6 @@ export class PlannerSettings {
     element('grid-maximum').textContent = metres(COURSE.maxGridSize);
     const gridMap = element('grid-map');
     const gridHint = element('grid-hint');
-    const normalHint = gridHint.textContent;
     const gridWarning = element('grid-warning');
     function gridFeedback(warning = '', preview = '') {
       gridHint.hidden = !!(warning || preview);
@@ -147,7 +145,7 @@ export class PlannerSettings {
         const gridSize = GRID_SIZES[index];
         const warning = fitWarning({...controls.preferences, gridSize});
         const preview = !warning && gridSize !== controls.preferences.gridSize
-          ? 'Map size · ' + controls.mapDimensions(gridSize) : '';
+          ? 'Map stays at ' + controls.size.textContent : '';
         gridFeedback(warning, preview);
       });
     const renderCount = courseSlider(element, 'goal-count', COURSE.minGoals, COURSE.maxGoals,
@@ -163,8 +161,6 @@ export class PlannerSettings {
         : 'Point has zero width.';
       gridMinimum.textContent = metres(minimumGridSize(vehicle, clearance));
       gridDefault.textContent = metres(mazePitch(vehicle));
-      gridHint.textContent = gridSize === controls.preferredPitch ? normalHint :
-        'Obstacle spacing adjusted from ' + metres(controls.preferredPitch) + ' to fit this grid.';
     }
     function applyCourse(changes, {resetMap = false} = {}) {
       const warning = fitWarning({...controls.preferences, ...changes});

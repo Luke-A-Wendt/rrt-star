@@ -1,6 +1,7 @@
 // Optional wall editing tools. The planner page does not load this module.
 
 import { wallGeometry } from './wallGeometry.js';
+import { VIEW_WIDTH, VIEW_HEIGHT } from './settings.js';
 import { driveMaps } from './driveMaps.js';
 
 // One immutable history per map. Only release publishes a new revision to the
@@ -314,9 +315,9 @@ export function wallEditor(el, changed) {
       return true;
     }
     const box = canvas.getBoundingClientRect();
-    px = 1200 / Math.max(1, box.width);
+    px = VIEW_WIDTH / Math.max(1, box.width);
     const x = (e.clientX - box.left) * px / board.ppm;
-    const y = (1680 - (e.clientY - box.top) * 1680 / box.height) / board.ppm;
+    const y = (VIEW_HEIGHT - (e.clientY - box.top) * VIEW_HEIGHT / box.height) / board.ppm;
     if (!Number.isFinite(x + y)) {
       cancel();
       display();
@@ -391,11 +392,11 @@ export function wallEditor(el, changed) {
     const ids = ghost?.ids ?? selection;
     const rs = ghost?.next ?? walls();
     c.save();
-    c.setTransform(c.canvas.width / 1200, 0, 0, c.canvas.height / 1680, 0, 0);
+    c.setTransform(c.canvas.width / VIEW_WIDTH, 0, 0, c.canvas.height / VIEW_HEIGHT, 0, 0);
     const line = Math.min(ppm * 0.8, Math.max(2, px * 1.6));
     function mark([x, y, w, h], preview, ink) {
       x *= ppm;
-      y = 1680 - (y + h) * ppm;
+      y = VIEW_HEIGHT - (y + h) * ppm;
       w *= ppm;
       h *= ppm;
       c.beginPath();
@@ -413,7 +414,7 @@ export function wallEditor(el, changed) {
       for (const i of ids) {
         const [x, y, w, h] = walls()[i];
         c.fillStyle = '#131313bf';
-        c.fillRect(x * ppm, 1680 - (y + h) * ppm, w * ppm, h * ppm);
+        c.fillRect(x * ppm, VIEW_HEIGHT - (y + h) * ppm, w * ppm, h * ppm);
       }
     }
     if (!drag && hover >= 0 && !ids.includes(hover)) mark(rs[hover], false, '#fff');
@@ -425,7 +426,7 @@ export function wallEditor(el, changed) {
       const radius = Math.min(Math.max(7, px * 4.6), 0.24 * ppm * Math.max(r[2], r[3]));
       for (const [x, y] of grips(r)) {
         c.beginPath();
-        c.arc(x * ppm, 1680 - y * ppm, radius, 0, Math.PI * 2);
+        c.arc(x * ppm, VIEW_HEIGHT - y * ppm, radius, 0, Math.PI * 2);
         c.fillStyle = '#f7f7f7';
         c.fill();
         c.strokeStyle = '#101010';
@@ -439,7 +440,7 @@ export function wallEditor(el, changed) {
         c.setLineDash([4 * px, 4 * px]);
         c.strokeStyle = '#ffffff';
         c.lineWidth = px;
-        c.strokeRect(x * ppm - 6, 1680 - (y + h) * ppm - 6, w * ppm + 12, h * ppm + 12);
+        c.strokeRect(x * ppm - 6, VIEW_HEIGHT - (y + h) * ppm - 6, w * ppm + 12, h * ppm + 12);
         c.setLineDash([]);
       }
       if (!ghost) {
@@ -448,7 +449,7 @@ export function wallEditor(el, changed) {
       }
       for (const [a, b] of ghost.joints ?? []) {
         c.beginPath();
-        c.arc(a * ppm, 1680 - b * ppm, 4.4 * px, 0, Math.PI * 2);
+        c.arc(a * ppm, VIEW_HEIGHT - b * ppm, 4.4 * px, 0, Math.PI * 2);
         c.fillStyle = '#087dd9';
         c.fill();
         c.lineWidth = 1.8 * px;
@@ -459,9 +460,9 @@ export function wallEditor(el, changed) {
       c.font = '600 ' + Math.round(px * 13) + 'px Manrope, sans-serif';
       const bw = px * 78;
       const bh = px * 23;
-      const bx = Math.max(0, Math.min(1200 - bw, ppm * (x + w / 2) - bw / 2));
-      let by = 1680 - (y + h) * ppm - bh - 5 * px;
-      if (by < 0) by = Math.min(1680 - bh, 1680 - y * ppm + 6 * px);
+      const bx = Math.max(0, Math.min(VIEW_WIDTH - bw, ppm * (x + w / 2) - bw / 2));
+      let by = VIEW_HEIGHT - (y + h) * ppm - bh - 5 * px;
+      if (by < 0) by = Math.min(VIEW_HEIGHT - bh, VIEW_HEIGHT - y * ppm + 6 * px);
       c.beginPath();
       c.roundRect(bx, by, bw, bh, px * 5);
       c.fillStyle = '#131313f5';

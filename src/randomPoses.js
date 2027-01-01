@@ -1,6 +1,6 @@
 // Create each prospective round off-screen. Install it only after validation.
 
-import { boardForWalls, gridBoard, mazePitch, minimumPitch } from './mazeScale.js';
+import { boardForWalls, gridBoard, mazePitch, minimumPitch, overviewBoard } from './mazeScale.js';
 import { vehicleBoxes } from './vehicles.js';
 import { construction } from './construction.js';
 import { bodyClearance } from './steering/bodyClearance.js';
@@ -230,19 +230,25 @@ function laneCourse(layout, random, count, vehicle) {
   const {board, grid, world, walls, region} = layout;
   const model = {...world, vehicle};
   const length = construction(vehicle)?.length ?? 0;
-  const samples = straightSamples(grid, layout.samples, length, world.clearance);
+  // An open board may have just one guide vertex for up to 17 poses.
+  // Sample the whole frame and verify every footprint and connecting leg.
+  const open = grid.cols === 1 || grid.rows === 1;
+  const samples = open || grid.sparse ? layout.samples :
+    straightSamples(grid, layout.samples, length, world.clearance);
   if (!samples.length) return null;
   const poses = [], paths = [];
   let component;
   for (let i = 0; i < 100 * count; i++) {
-    const [u, v] = samples[Math.floor(random() * samples.length)];
+    const [u, v] = open ? [random() * board.width, random() * board.height] :
+      samples[Math.floor(random() * samples.length)];
     const heading = Math.floor(random() * 4) * 90;
     const fine = i >= 40 * count;
-    const shift = fine ? (random() - .5) * grid.dx : 0;
+    const shift = fine && !open ? (random() - .5) * grid.dx : 0;
+    const separation = open ? MARKER_SPACING * board.scale : (fine ? .16 : .95) * grid.dx;
     for (const angle of [0, 180, 90, 270]) {
       const h = (heading + angle) % 360;
       const x = u + (h % 180 ? 0 : shift), y = v + (h % 180 ? shift : 0);
-      if (poses.some(p => Math.hypot(p.x - x, p.y - y) < (fine ? .16 : .95) * grid.dx)) continue;
+      if (poses.some(p => Math.hypot(p.x - x, p.y - y) < separation)) continue;
       const pose = {x, y, h};
       if (!poseFree(model, toTreePose(pose))) continue;
       const id = region(pose);
@@ -271,7 +277,7 @@ export function courseOnWalls(board, walls = board.walls, previous = board.poses
   const body = construction(vehicle);
   const tight = body && (body.length >= grid.pitch || grid.pitch < minimumPitch(vehicle, clearance) + 1);
   const crowded = count > 4 && grid.pitch > WALL_GRID;
-  if (grid.pitch && (grid.pitch < WALL_GRID || grid.samples.length < 48 || crowded || tight)) {
+  if (grid.pitch && (grid.sparse || grid.pitch < WALL_GRID || grid.samples.length < 48 || crowded || tight)) {
     return laneCourse(layout, random, count, vehicle);
   }
   if (count > 2) return waypointCourse(layout, previous, random, count, vehicle);
@@ -294,10 +300,12 @@ export function courseOnWalls(board, walls = board.walls, previous = board.poses
 }
 
 export function randomCourse(board, current = board.walls, previous = board.poses, random = Math.random,
-  clearance = LIMITS.wallClearance, count = 2, vehicle, pitch = mazePitch(vehicle)) {
+  clearance = LIMITS.wallClearance, count = 2, vehicle, pitch = mazePitch(vehicle), square) {
   if (!validCount(count) || !Number.isFinite(pitch) || pitch < minimumPitch(vehicle, clearance) || pitch > COURSE.maxGridSize) return null;
   const attempts = board.scale === 1 ? SMALL_LAYOUT_ATTEMPTS : LAYOUT_ATTEMPTS;
-  board = gridBoard(board, pitch);
+  // The interactive planner supplies metres per square. Standalone courses
+  // can still request a stock number of obstacle intervals by template.
+  board = square === undefined ? gridBoard(board, pitch) : overviewBoard(square);
   for (let attempt = 0; attempt < attempts; attempt++) {
     const walls = randomWalls(board, current, random, clearance, pitch);
     if (!walls) continue;

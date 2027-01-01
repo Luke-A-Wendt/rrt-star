@@ -6,8 +6,9 @@ import { VIEW_WIDTH, VIEW_HEIGHT } from './settings.js';
 // entry, never a bucket, link or incident edge of the surviving node.
 // Each row fits in a single 32-bit occupancy word (30 columns).
 const CELL_SIZE = 40;
-const COLUMNS = VIEW_WIDTH / CELL_SIZE;
-const ROWS = VIEW_HEIGHT / CELL_SIZE;
+// Include a final partial cell wherever the logical frame ends between bins.
+const COLUMNS = Math.ceil(VIEW_WIDTH / CELL_SIZE);
+const ROWS = Math.ceil(VIEW_HEIGHT / CELL_SIZE);
 const CELL_COUNT = COLUMNS * ROWS;
 const col = x => Math.min(COLUMNS - 1, Math.max(0, Math.floor(x / CELL_SIZE)));
 const row = y => Math.min(ROWS - 1, Math.max(0, Math.floor(y / CELL_SIZE)));

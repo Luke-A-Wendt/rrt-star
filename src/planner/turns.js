@@ -12,7 +12,9 @@ const TIGHT = { width: 32, steps: 13, length: 1, maxShifts: 2, rateFraction: 0.4
 // shorter checked movements and allow one more local correction.
 const VEHICLE = { width: 40, steps: 14, length: 0.85, maxShifts: 4, rateFraction: 0.85 };
 const SHORT_SWING = { ...VEHICLE, length: .55, steps: 18, rateFraction: .95 };
-const WIDE_SWING = { ...VEHICLE, length: 1.25, steps: 18, rateFraction: .95 };
+// On the final retry, allow a full 25 m of maneuvering to line up with a
+// distant doorway after backing out of a narrow starting bay.
+const WIDE_SWING = { ...VEHICLE, length: 1.25, steps: 20, rateFraction: .95 };
 const STEERING = [0, 1, -1, 0.5, -0.5];
 
 // Rank only the next expansion. The ordinary endpoint join and the full

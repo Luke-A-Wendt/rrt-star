@@ -5,7 +5,7 @@ import { hasBody } from './vehicles.js';
 import { DEFAULT_PPM, VIEW_HEIGHT } from './settings.js';
 import {
   bounds, curvature, defaults, heading, price, rate, signCost,
-  turnExposure, wrap, BUDGET_EPSILON,
+  curveExposure, wrap, BUDGET_EPSILON,
 } from './steering/curve.js';
 import {
   chordCost, clear, free, indexWalls, proximity, roomBounds, unindexedChordCost,
@@ -89,10 +89,9 @@ function trace(state, from, edge, to, budget = Infinity) {
   // Each individual integral is a lower bound on the integral of
   // the maximum. Never prune with a sum of simultaneous restrictions.
   if (Number.isFinite(budget)) {
-    turnExposure(state, edge);
+    edge.curveExposure = curveExposure(state, edge);
     const lower = max(edge.length,
-      (state.curveCost ?? defaults.curveCost) * edge.curveExposure / signCost(edge.sig, state),
-      (state.rateCost ?? defaults.rateCost) * edge.rateExposure / signCost(edge.sig, state));
+      (state.curveCost ?? defaults.curveCost) * edge.curveExposure / signCost(edge.sig, state));
     if (lower > budget + BUDGET_EPSILON) return null;
   }
   const result = integrate(state, from, edge, to, budget);
@@ -140,7 +139,7 @@ function integrate(state, from, edge, to, budget) {
     path[i * 2 + 3] = VIEW_HEIGHT - y * ppm;
   }
   if (to && hypot(x - to.x, y - to.y) > POSITION_TOLERANCE) return null;
-  if (!Number.isFinite(budget)) turnExposure(state, edge);
+  if (!Number.isFinite(budget)) edge.curveExposure = curveExposure(state, edge);
 
   // Integrate exposure against unsigned distance so it survives reversal.
   edge.wallPeaks = peaks;

@@ -9,6 +9,8 @@ export class PathPlots {
     this.history = new PathHistory();
     this.span = INTERACTION.plotSpan;
     this.toggle = element('plot-toggle');
+    this.focusTitle = this.toggle.title;
+    this.focusLabel = this.toggle.getAttribute('aria-label');
     this.panel = element('plot-panel');
     this.canvas = element('path-chart');
     this.ctx = this.canvas.getContext('2d', { alpha: false });
@@ -27,6 +29,8 @@ export class PathPlots {
     this.drag = null;
     this.reviewStart = null;
     this.toggle.setAttribute('aria-expanded', String(open));
+    this.toggle.title = open ? 'Return to the full map (Esc)' : this.focusTitle;
+    this.toggle.setAttribute('aria-label', open ? 'Leave Focus and return to the full map' : this.focusLabel);
     if (!open) this.toggle.focus({ preventScroll: true });
     this.panel.inert = !open;
     this.panel.setAttribute('aria-hidden', String(!open));

@@ -1,7 +1,7 @@
 // The article and planner share the compiled metric geometry. World y is up.
 import { construction } from './construction.js';
 import { FLEET, POINT } from './fleet.js';
-import { vehicleDefaults } from './vehicleDefaults.js';
+import { DEFAULT_VEHICLE, vehicleDefaults } from './vehicleDefaults.js';
 import { WALL_SPEED_FACTOR } from './steering/clearance.js';
 import { vehicleBoxes } from './vehicles.js';
 import { drawVehicle } from './render/vehicles.js';
@@ -120,8 +120,8 @@ function showPreset(p, list) {
     ['Max curvature', p.curvature, 'm⁻¹'], ['Max curvature rate', p.curvatureRate, 'm⁻²'],
     ['Min wall clearance', p.clearance, 'm'], ['Obstacle grid size', p.gridSize, 'm'],
     ['Forward', 1/p.forwardCost, 'm/s'], ['Reverse', 1/p.reverseCost, 'm/s'],
-    ['At max curvature', 1/p.curveCost, 'm/s'], ['At max curvature rate', 1/p.rateCost, 'm/s'],
-    ['At min wall clearance', WALL_SPEED_FACTOR/p.slow, 'm/s'], ['Cost per shift', p.shift, 's'],
+    ['At max curvature', 1/p.curveCost, 'm/s'], ['At min wall clearance', WALL_SPEED_FACTOR/p.slow, 'm/s'],
+    ['Cost per shift', p.shift, 's'],
   ];
   list.replaceChildren();
   for (const [label, value, unit] of values) {
@@ -149,7 +149,7 @@ export function setupModelDemo(figure) {
     option.textContent = name;
     select.append(option);
   }
-  select.value = 'passenger-car';
+  select.value = DEFAULT_VEHICLE;
   let info;
   function draw() {
     const width = canvas.clientWidth, height = canvas.clientHeight;

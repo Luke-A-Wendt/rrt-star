@@ -41,15 +41,12 @@ export function rate(edge, t) {
   return (2 * edge.b + t * (6 * edge.c + 12 * edge.d * t)) / (edge.length * edge.length);
 }
 
-// Find every possible peak, including those between collision samples.
-// Start with endpoints. A cubic first derivative has up to two interior
-// extrema, and a quadratic second derivative has at most one.
-export function interiorExtrema({ b, c, d }, visit) {
+// A cubic curvature has up to two stationary points between samples.
+export function curvatureExtrema({ b, c, d }, visit) {
   if (Math.abs(d) < QUARTIC_EPSILON) {
     if (c) visit(-b / (3 * c));
     return;
   }
-  visit(-c / (4 * d));
   // Solve 12*d*t² + 6*c*t + 2*b = 0. Use the larger numerator
   // first and recover the other root via the product to avoid cancellation.
   const discriminant = 9 * c * c - 24 * d * b;
@@ -63,32 +60,30 @@ export function interiorExtrema({ b, c, d }, visit) {
 export function bounds(edge) {
   let peakK = max(abs(curvature(edge, 0)), abs(curvature(edge, 1)));
   let peakU = max(abs(rate(edge, 0)), abs(rate(edge, 1)));
-  interiorExtrema(edge, t => {
-    if (t > 0 && t < 1) {
-      peakK = max(peakK, abs(curvature(edge, t)));
-      peakU = max(peakU, abs(rate(edge, t)));
-    }
+  curvatureExtrema(edge, t => {
+    if (t > 0 && t < 1) peakK = max(peakK, abs(curvature(edge, t)));
   });
+  // The quadratic rate has at most one interior peak. It is a hard
+  // feasibility constraint, independent of the curvature speed cap.
+  if (abs(edge.d) >= QUARTIC_EPSILON) {
+    const t = -edge.c / (4 * edge.d);
+    if (t > 0 && t < 1) peakU = max(peakU, abs(rate(edge, t)));
+  }
   edge.peakK = peakK;
   edge.peakU = peakU;
   return edge;
 }
 
-// Four-point Gauss–Legendre on [0,1] integrates the squared cubic k and
-// squared quadratic u exactly. These diagnostic integrals give independent
-// lower bounds for pruning, never an additive steering price.
+// Four-point Gauss–Legendre on [0,1] integrates the squared cubic
+// curvature exactly, giving a lower bound for time-based pruning.
 const POINTS = [0.06943184420297371, 0.33000947820757187, 0.6699905217924281, 0.9305681557970262];
 const WEIGHTS = [0.17392742256872693, 0.32607257743127307, 0.32607257743127307, 0.17392742256872693];
 
-export function turnExposure(state, edge) {
-  let curve = 0, change = 0;
+export function curveExposure(state, edge) {
+  let curve = 0;
   for (let i = 0; i < POINTS.length; i++) {
     const k = curvature(edge, POINTS[i]) / state.a;
-    const u = rate(edge, POINTS[i]) / state.b;
     curve += WEIGHTS[i] * k * k;
-    change += WEIGHTS[i] * u * u;
   }
-  edge.curveExposure = edge.length * curve;
-  edge.rateExposure = edge.length * change;
-  edge.turnExposure = edge.curveExposure + edge.rateExposure;
+  return edge.length * curve;
 }

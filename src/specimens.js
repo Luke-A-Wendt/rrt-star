@@ -80,7 +80,7 @@ export class SpecimenEngine {
   }
 
   set focus(open) {
-    // Reopening Plots restores the fit. A resize or rotation keeps a pinch.
+    // Reopening Focus restores the fit. A resize or rotation keeps a pinch.
     if (open && !this.plotsOpen) this.camera.resetZoom();
     this.plotsOpen = open;
   }

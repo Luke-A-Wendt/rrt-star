@@ -1,4 +1,4 @@
-// Both orientations share the solver's 1200 × 1680 logical coordinates.
+// Both orientations share the solver's 1200 × 1700 logical coordinates.
 // One projection drives the canvas and hit testing.
 import { INTERACTION, VIEW_HEIGHT, VIEW_WIDTH } from './settings.js';
 
@@ -74,8 +74,11 @@ export function sizeCanvases(canvas, overlay, pixelRatio, focus = false) {
   const wide = bounds.width > bounds.height;
   const shorter = Math.min(bounds.width, bounds.height);
   const desired = shorter * Math.min(MAX_PIXEL_RATIO, pixelRatio);
-  // A multiple of five keeps both sides integral at 5:7 or 7:5.
-  const short = 5 * Math.round(Math.max(MIN_SHORT_SIDE, Math.min(VIEW_WIDTH, desired)) / 5);
+  // Whole 12:17 blocks give the overview equal pixel scales on both axes.
+  // Focus fills a pane of arbitrary shape, independently of the overview.
+  const quantum = focus ? 5 : 12;
+  const short = quantum * Math.max(Math.ceil(MIN_SHORT_SIDE / quantum),
+    Math.round(Math.min(VIEW_WIDTH, desired) / quantum));
   const long = focus && shorter > 0
     ? Math.round(short * Math.max(bounds.width, bounds.height) / shorter)
     : short * VIEW_HEIGHT / VIEW_WIDTH;

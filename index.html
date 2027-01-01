@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#e5e5e5">
 <title>RRT* Path Planner</title>
-<meta name="description" content="Explore curvature-constrained vehicles with a bidirectional RRT* planner at six grid sizes from 2 to 64 m. Adjust curvature, move the driver or goal, or cut the search trees.">
+<meta name="description" content="Explore curvature-constrained vehicles with a bidirectional RRT* planner at seven grid sizes from 1 to 64 m. Resize the map, adjust steering limits, or zoom in and follow live plots.">
 <link rel="icon" type="image/svg+xml" href="./mark.svg">
 <link rel="preload" as="font" type="font/woff2" href="./fonts/manrope.woff2" crossorigin>
 <link rel="stylesheet" href="./header.css">
@@ -27,7 +27,7 @@
   <div class="vehicle-picker" id="vehicle-picker">
    <button type="button" class="vehicle-selector" id="vehicle" aria-haspopup="listbox" aria-controls="vehicle-list" aria-expanded="false" aria-label="Choose vehicle">
     <canvas id="vehicle-icon" aria-hidden="true"></canvas>
-    <span id="vehicle-name">Point</span>
+    <span id="vehicle-name">Passenger car</span>
    </button>
    <div id="vehicle-list" role="listbox" aria-label="Vehicles" tabindex="-1" hidden></div>
   </div>
@@ -38,8 +38,8 @@
  <section class="viewport" aria-label="Interactive search map">
   <div class="views">
    <div id="stage">
-    <canvas id="particles" width="750" height="1050" aria-hidden="true"></canvas>
-    <canvas id="overlay" width="750" height="1050" tabindex="0" aria-describedby="grid-distance map-size" aria-label="Planner map. Orange rings mark the driver and goal. The thicker blue line shows the planned route. The thinner blue line shows the driven path. Dashes indicate reverse. Blue dots mark the two positions. Orange triangles show heading. Drag anywhere inside a circle to move the driver or goal. Drag the arrow or just outside it to turn. Moving or turning the driver restarts the trip. Tap or swipe to cut the blue trees. Arrow keys nudge the selected marker. Hold Shift to turn it. In Plots, pinch or use the wheel over the map to zoom."></canvas>
+    <canvas id="particles" width="756" height="1071" aria-hidden="true"></canvas>
+    <canvas id="overlay" width="756" height="1071" tabindex="0" aria-describedby="grid-reading" aria-label="Planner map. Orange rings mark the driver and goal. The thicker blue line shows the planned route. The thinner blue line shows the driven path. Dashes indicate reverse. Blue dots mark the two positions. Orange triangles show heading. Drag anywhere inside a circle to move the driver or goal. Drag the arrow or just outside it to turn. Moving or turning the driver restarts the trip. Tap or swipe to cut the blue trees. Arrow keys nudge the selected marker. Hold Shift to turn it. In Focus, pinch or use the wheel to zoom. Each close-up square is one metre."></canvas>
     <div id="notice" role="status" hidden></div>
     <div id="startup" role="status">Starting planner…</div>
    </div>
@@ -48,37 +48,35 @@
      <canvas id="path-chart" tabindex="0" role="img" aria-describedby="plot-help"
       aria-label="Curvature, curvature rate and wall clearance by distance traveled"></canvas>
     </div>
-    <p id="plot-help" hidden>Pinch or scroll over the vehicle view to zoom. Drag the chart horizontally or use the arrow keys to review the path. Tap the chart or press End to follow the latest point. Select Plots again or press Escape to close.</p>
+    <p id="plot-help" hidden>Pinch or scroll over the vehicle view to zoom. Drag the chart horizontally or use the arrow keys to review the path. Tap the chart or press End to follow the latest point. Select Focus again or press Escape to close.</p>
    </section>
   </div>
  </section>
  <footer class="dock">
-  <div class="steering">
-   <div class="setting">
-    <label for="field"><span>Max </span>curvature</label>
-    <output id="field-v" for="field">½ m⁻¹</output>
+  <div class="grid-stepper" role="group" aria-label="Grid size">
+   <button type="button" id="map-decrease" aria-label="Decrease grid size" aria-describedby="grid-reading resize-help">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14"/></svg>
+   </button>
+   <div class="grid-readout" id="grid-reading" role="status" aria-atomic="true">
+    <div class="grid-scale">
+     <output id="grid-distance" aria-live="off">2 m</output>
+     <span class="square-unit">per square</span><span class="overview-unit"><span>overview</span><span>map</span> grid</span>
+    </div>
+    <div class="map-dimensions"><span class="map-prefix">Map </span><span id="map-size">48 × 68 m</span></div>
    </div>
-   <input id="field" type="range" aria-label="Maximum curvature" min="-3" max="3" step="1" value="-1" aria-valuetext="0.5 per meter">
-   <div class="ticks" aria-hidden="true"><span>⅛</span><span>¼</span><span>½</span><span>1</span><span>2</span><span>4</span><span>8</span></div>
+   <button type="button" id="map-increase" aria-label="Increase grid size" aria-describedby="grid-reading resize-help">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M12 5v14"/></svg>
+   </button>
+   <span id="resize-help" hidden>Each step halves or doubles the map dimensions and starts a new maze. Obstacle spacing stays fixed.</span>
   </div>
-  <button type="button" id="plot-toggle" title="Pinch or scroll over the vehicle view to zoom" aria-controls="plot-panel" aria-expanded="false">
-   <svg viewBox="0 0 32 22" aria-hidden="true">
-    <path class="plot-axis" d="M2 2v18h28"/>
-    <path d="M5 14l5-6 5 4 7-9 6 5"/>
+  <button type="button" id="plot-toggle" title="Zoom in on the vehicle and follow live plots" aria-label="Focus on the vehicle and show live plots" aria-controls="plot-panel" aria-expanded="false">
+   <svg viewBox="0 0 28 28" aria-hidden="true">
+    <circle cx="11.5" cy="11.5" r="8.75"/>
+    <path d="m18 18 7 7" stroke-width="3"/>
+    <path class="focus-trace" d="m5.8 13.1 3.5-3.6 3.2 4.1 4.4-5"/>
    </svg>
-   Plots
+   Focus
   </button>
-  <div class="map-rocker" role="group" aria-label="Grid Size">
-   <button type="button" id="map-decrease" aria-label="Decrease grid size" aria-describedby="grid-distance map-size" disabled>
-    <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 6.5l7 7 7-7"/></svg>
-   </button>
-   <output id="grid-distance" aria-label="Grid size in metres per square" aria-live="polite">2 m</output>
-   <button type="button" id="map-increase" aria-label="Increase grid size" aria-describedby="grid-distance map-size">
-    <svg viewBox="0 0 24 20" aria-hidden="true"><path d="M5 13.5l7-7 7 7"/></svg>
-   </button>
-   <span aria-hidden="true">Grid Size</span>
-   <span id="map-size" hidden>48 × 67.2 m</span>
-  </div>
   <button type="button" id="settings-toggle" aria-label="Planner settings" aria-haspopup="dialog" aria-controls="settings" title="Planner settings">
    <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="m9.8 2-.5 2.3-2 .9-2.1-1.1-2.6 3.3 1.5 1.9-.5 2.2-2 1.2 1 4.1 2.4.2 1.4 1.7-.3 2.3 3.8 1.8 1.6-1.8h2.1l1.6 1.8 3.8-1.8-.3-2.3 1.4-1.7 2.4-.2 1-4.1-2-1.2-.5-2.2 1.5-1.9-2.6-3.3-2.1 1.1-2-.9L15.3 2Z" transform="translate(0 -0.3) scale(.96)"/>
@@ -113,20 +111,20 @@
     </div>
     <div class="control">
      <label for="config-grid">Obstacle grid size</label>
-     <output id="config-grid-v" for="config-grid">4 m</output>
-     <input id="config-grid" class="config-range" type="range" min="0" max="6" step="1" value="2" aria-valuetext="4 m" aria-describedby="grid-help grid-hint grid-map grid-warning">
+     <output id="config-grid-v" for="config-grid">8 m</output>
+     <input id="config-grid" class="config-range" type="range" min="0" max="6" step="1" value="3" aria-valuetext="8 m" aria-describedby="grid-help grid-hint grid-map grid-warning">
     </div>
     <div class="ticks" aria-hidden="true"><span>1</span><span>2</span><span>4</span><span>8</span><span>16</span><span>32</span><span>64</span></div>
    </div>
    <p id="grid-help"><span id="grid-model"></span> Minimum grid <strong id="grid-minimum"></strong> · Default <span id="grid-default"></span> · Maximum <span id="grid-maximum"></span>.</p>
-   <p id="grid-hint">Changing obstacle spacing starts a new maze and may resize the map.</p>
+   <p id="grid-hint">Changing obstacle spacing starts a new maze at the current map scale.</p>
    <p id="grid-map" role="status" hidden></p>
    <p id="grid-warning" role="status" hidden></p>
    <p id="constraint-warning" role="status" hidden></p>
   </section>
   <section>
    <h3>Speed limits</h3>
-   <p>The lowest speed sets the pace. Halving curvature or its rate raises that limit fourfold. The first 5 cm of extra clearance doubles the wall speed.</p>
+   <p>The lowest applicable speed sets the pace. Halving curvature raises the turning speed limit fourfold. The first 5 cm of extra clearance doubles the wall speed limit.</p>
    <div class="control-grid">
     <div class="control">
      <label for="speed-forward">Forward</label>
@@ -142,11 +140,6 @@
      <label for="speed-k">At max curvature</label>
      <output id="speed-k-v" for="speed-k"></output>
      <input id="speed-k" class="config-range" type="range">
-    </div>
-    <div class="control">
-     <label for="speed-rate">At max curvature rate</label>
-     <output id="speed-rate-v" for="speed-rate"></output>
-     <input id="speed-rate" class="config-range" type="range">
     </div>
     <div class="control">
      <label for="speed-wall">At min wall clearance</label>

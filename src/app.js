@@ -29,7 +29,8 @@ class PlannerApp {
     this.pointer = new PointerQueue(this.overlay, () => this.engine.state?.view,
       factor => this.engine.camera.zoomBy(this.engine.state.vehicle, factor));
     this.plots = new PathPlots(element);
-    this.controls = poseControls(element, driveTree, () => this.courseChanged());
+    this.controls = poseControls(element, () => this.courseChanged(),
+      message => this.showNotice(message));
     this.vehiclePicker = new VehiclePicker(element, this.controls, () =>
       this.showNotice('Could not generate a clear maze for this vehicle.'));
     this.config = new PlannerSettings(element, this.controls, this.plots);

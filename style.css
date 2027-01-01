@@ -62,8 +62,8 @@ main {
 
 #stage {
   --map-orientation: portrait;
-  width: min(100cqw,71.42857cqh);
-  aspect-ratio: 5/7;
+  width: min(100cqw,calc(100cqh * 12 / 17));
+  aspect-ratio: 12/17;
 }
 
 /* The map and plots share a frame drawn outside the canvas area. */
@@ -84,8 +84,8 @@ main {
        (min-width: 640px) and (pointer: none) {
   #stage {
     --map-orientation: landscape;
-    width: min(100cqw,140cqh);
-    aspect-ratio: 7/5;
+    width: min(100cqw,calc(100cqh * 17 / 12));
+    aspect-ratio: 17/12;
   }
 }
 
@@ -153,13 +153,13 @@ canvas {
 
 /* The dock stays in the last row. Its width is independent of map scale. */
 .dock {
-  --inset: clamp(9px,1.5vw,16px);
   justify-self: center;
   display: grid;
   align-items: center;
-  grid-template-columns: minmax(0,1fr) 108px 142px 74px;
-  width: min(100%,clamp(565px,65dvh,790px));
-  padding: 10px 10px 10px var(--inset);
+  grid-template-columns: minmax(0,1fr) clamp(56px,19vw,104px) clamp(44px,13vw,64px);
+  gap: clamp(4px,1.35vw,10px);
+  width: min(100%,484px);
+  padding: 10px;
   border: 1px solid #b9b9b9;
   border-radius: 17px;
   user-select: none;
@@ -168,33 +168,8 @@ canvas {
   box-shadow: inset 0 0 0 2px #fff,inset 0 -4px 4px #cccccc70,0 2px 0 #b2b2b2,0 4px 6px #1919191a;
 }
 
-/* Curvature input */
-.steering {
-  min-width: 0;
-  padding-right: var(--inset);
-  border-right: 1px solid #cfcfcf;
-}
-
-.setting {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: .905rem;
-  font-weight: 750;
-  white-space: nowrap;
-}
-
-.setting label:first-letter {
-  text-transform: uppercase;
-}
-
-#field-v {
-  font: 1rem var(--mono);
-  color: #045fa6;
-  letter-spacing: -.03em;
-}
-
-:is(#field, .config-range) {
+/* Planner settings sliders */
+.config-range {
   --thumb: 20px;
   --fill: 33.3333%;
   --rail: linear-gradient(to right,var(--blue) var(--fill),#d8d8d8 var(--fill));
@@ -212,21 +187,21 @@ canvas {
   border: 0;
 }
 
-:is(#field, .config-range)::-webkit-slider-runnable-track {
+.config-range::-webkit-slider-runnable-track {
   background: var(--rail);
   height: 6px;
   border-radius: 6px;
   box-shadow: inset 0 1px 2px #0002,0 1px #fff;
 }
 
-:is(#field, .config-range)::-moz-range-track {
+.config-range::-moz-range-track {
   background: var(--rail);
   height: 6px;
   border-radius: 6px;
   box-shadow: inset 0 1px 2px #0002,0 1px #fff;
 }
 
-:is(#field, .config-range)::-webkit-slider-thumb {
+.config-range::-webkit-slider-thumb {
   appearance: none;
   -webkit-appearance: none;
   width: var(--thumb);
@@ -238,7 +213,7 @@ canvas {
   box-shadow: 0 0 0 1px #076dbf,0 2px 4px #00000033;
 }
 
-:is(#field, .config-range)::-moz-range-thumb {
+.config-range::-moz-range-thumb {
   box-sizing: border-box;
   width: var(--thumb);
   height: var(--thumb);
@@ -262,94 +237,127 @@ canvas {
   width: 0;
 }
 
-/* Plot disclosure between the steering slider and the grid selector. */
-.map-rocker, #settings-toggle, #plot-toggle {
+/* Separate tap targets leave the centre of the scale safe to read. */
+.grid-stepper, #settings-toggle, #plot-toggle {
   display: grid;
-  place-content: center;
-  justify-items: center;
-  gap: 4px;
-  margin-inline: 10px;
+  min-width: 0;
   min-height: 64px;
-  padding: 4px;
+  margin: 0;
+  padding: 0;
   border: 1px solid #b4b4b4;
   border-radius: 11px;
   color: var(--ink);
-  background: linear-gradient(#fff,#fafafa 48%,#f2f2f2 49%,#e9e9e9);
+  background: linear-gradient(#fff,#f7f7f7 49%,#efefef 51%,#e9e9e9);
   box-shadow: inset 0 0 0 1px #fff,0 2px 3px #1a1a1a21;
   font: 800 .9375rem/1.2 Manrope,Arial,sans-serif;
-  cursor: pointer;
 }
 
-.map-rocker svg, #plot-toggle svg {
-  width: 28px;
-  height: 20px;
+.dock button {
+  touch-action: manipulation;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.grid-stepper {
+  --step: clamp(44px,11vw,56px);
+  grid-template-columns: var(--step) minmax(0,1fr) var(--step);
+  overflow: hidden;
+}
+
+.grid-stepper button {
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  color: #066fc1;
+  background: transparent;
+}
+
+.grid-stepper button:focus-visible { outline-offset: -3px; }
+.grid-stepper button:disabled { cursor: default; color: #a5a5a5; }
+.grid-stepper button:enabled:active {
+  background: #087dd91a;
+  box-shadow: inset 0 2px 5px #0002;
+}
+
+.grid-stepper svg, #plot-toggle svg {
+  width: 25px;
+  height: 25px;
   fill: none;
-  stroke: var(--blue);
-  stroke-width: 2.4;
+  stroke: currentColor;
+  stroke-width: 2.25;
   stroke-linejoin: round;
   stroke-linecap: round;
 }
 
-#plot-toggle .plot-axis {
-  stroke: currentColor;
-  stroke-width: 1.6;
+.grid-readout {
+  container: reading / inline-size;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  row-gap: 4px;
+  padding-block: 4px;
+  border-inline: 1px solid #c9cdd1;
+  background: linear-gradient(#fff,#f8f9fa);
+  font-variant-numeric: tabular-nums;
 }
 
-#plot-toggle[aria-expanded="true"] {
-  border-color: var(--blue);
-  background: #fff;
-  color: #045fa6;
-  box-shadow: inset 0 1px 4px #00000020, inset 0 0 0 1px #fff;
-}
-
-#settings-toggle:active, #plot-toggle:active {
-  transform: translateY(1px);
-}
-
-/* Keep a single caption in line with Plots. Both halves respond over
-   their full height, including the caption. */
-.map-rocker {
-  position: relative;
-  margin: 0;
-  grid-template-rows: 20px auto;
-  overflow: hidden;
-}
-
-#grid-distance {
-  font: 500 1rem/20px var(--mono);
-  letter-spacing: -.04em;
-  color: #045fa6;
+.grid-scale {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 4px;
+  font-size: clamp(.6875rem,10cqi,.875rem);
+  font-weight: 700;
   white-space: nowrap;
 }
 
-.map-rocker > :is(output, span) {
-  pointer-events: none;
+#grid-distance {
+  color: #045fa6;
+  font-size: clamp(.875rem,14cqi,1.125rem);
+  font-weight: 800;
 }
 
-.map-rocker button {
-  position: absolute;
-  top: 0;
-  width: 50%;
-  height: 100%;
-  display: grid;
-  place-items: center;
-  border: 0;
-  padding: 0 0 calc(1.2em + 4px);
-  font: inherit;
-  background: transparent;
-  cursor: pointer;
-  touch-action: manipulation;
+.map-dimensions {
+  color: #505965;
+  font-size: clamp(.6875rem,10cqi,.84375rem);
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-#map-decrease { left: 0; justify-items: start; padding-left: 7%; }
-#map-increase { right: 0; justify-items: end; padding-right: 7%; }
-.map-rocker button:focus-visible { outline-offset: -3px; }
-.map-rocker button:disabled { cursor: default; }
-.map-rocker button:disabled svg { stroke: #aaa; }
-.map-rocker button:enabled:active { box-shadow: inset 0 2px 5px #0002; }
+/* Focus draws one-metre squares independently of the overview. */
+.overview-unit, .overview-unit span:last-child,
+.dock:has(#plot-toggle[aria-expanded="true"]) .square-unit { display: none; }
+.dock:has(#plot-toggle[aria-expanded="true"]) .overview-unit { display: inline; }
+
+@container reading (width < 9rem) {
+  .map-prefix { display: none; }
+  .overview-unit span:first-child { display: none; }
+  .overview-unit span:last-child { display: inline; }
+}
+
+#settings-toggle, #plot-toggle {
+  place-content: center;
+  justify-items: center;
+  gap: 3px;
+}
+
+#plot-toggle svg { stroke-width: 2; }
+#plot-toggle .focus-trace { stroke: var(--blue); }
+#plot-toggle[aria-expanded="true"] {
+  border-color: #05589b;
+  background: linear-gradient(#0877cb,#0564b2);
+  color: #fff;
+  box-shadow: inset 0 1px 4px #00397075,0 1px 0 white;
+}
+
+#plot-toggle[aria-expanded="true"] .focus-trace { stroke: #fff; }
+
+#settings-toggle:active, #plot-toggle:active { transform: translateY(1px); }
 
 @media (hover: hover) {
-  .map-rocker button:enabled:hover { background: #00000008; }
+  .grid-stepper button:enabled:hover { background-color: #087dd912; }
 }
 
 /* Narrow screens and short landscape views */
@@ -357,101 +365,37 @@ canvas {
   #stage, #plot-panel {
     box-shadow: 0 0 0 1px #090909,0 0 0 3px #fff,0 3px 5px 2px #15151533;
   }
-
-  main {
-    gap: 8px;
-  }
-
+  main { gap: 8px; }
   .dock {
-    grid-template-columns: minmax(0,1fr) clamp(62px,18vw,94px) clamp(96px,26vw,125px) clamp(48px,13vw,66px);
-    padding: 7px 7px 8px 10px;
+    gap: clamp(4px,5vw - 13px,7px);
+    padding: 6px clamp(3px,5vw - 13px,6px) 7px;
     border-radius: 14px;
   }
-
-  .map-rocker svg { width: 21px; }
-  #map-decrease { padding-left: 4%; }
-  #map-increase { padding-right: 4%; }
-  #grid-distance { font-size: .84rem; }
-  .setting, #field-v {
-    font-size: .875rem;
-  }
-
-  .ticks {
-    font-size: .8125rem;
-  }
-
-  #plot-toggle {
-    margin-inline: 5px;
-  }
-
-  .map-rocker, #settings-toggle, #plot-toggle {
-    min-height: 59px;
+  .grid-stepper, #settings-toggle, #plot-toggle {
+    min-height: 58px;
     font-size: .875rem;
     border-radius: 9px;
   }
 }
 
-@media (max-width: 460px) {
-  .setting label span {
-    display: none;
-  }
+@media (max-width: 349px) {
+  .dock { grid-template-columns: minmax(0,1fr) 54px 44px; }
+  .grid-scale { gap: 2px; letter-spacing: -.025em; }
 }
 
-@media (max-width: 365px) {
-  .dock {
-    grid-template-columns: minmax(0,1fr) 60px 92px 48px;
-    --inset: 6px;
-    padding-inline: 7px 5px;
-  }
-
-  .setting, #field-v, .map-rocker, #settings-toggle, #plot-toggle {
-    font-size: .8125rem;
-  }
-
-  .ticks {
-    font-size: .75rem;
-  }
-}
-
-@media (max-width: 359px) {
-  .dock {
-    grid-template-columns: 1fr 1.5fr 54px;
-    gap: 6px;
-  }
-
-  .steering {
-    grid-row: 2;
-    grid-column: 1/-1;
-    border: 0;
-    padding: 0;
-  }
-
-  .map-rocker, #settings-toggle, #plot-toggle {
-    margin-inline: 0;
-    min-height: 48px;
-  }
+@media (max-width: 319px) {
+  .dock { grid-template-columns: 1fr 48px; }
+  .grid-stepper { grid-column: 1/-1; }
+  #plot-toggle { grid-auto-flow: column; align-items: center; gap: 8px; }
+  .grid-stepper, #settings-toggle, #plot-toggle { min-height: 48px; }
 }
 
 @media (max-height: 485px) {
-  main {
-    gap: 8px;
-  }
-
-  .dock {
-    padding-block: 5px;
-  }
-
-  :is(#field, .config-range) {
-    height: 29px;
-  }
-
-  .map-rocker, #settings-toggle, #plot-toggle {
-    min-height: 49px;
-  }
-
-  .dock .ticks {
-    display: none;
-  }
+  main { gap: 8px; }
+  .dock { padding-block: 5px; }
+  .grid-stepper, #settings-toggle, #plot-toggle { min-height: 49px; }
+  #plot-toggle { gap: 1px; }
+  #plot-toggle svg { width: 22px; height: 22px; }
 }
 
 /* Split along the longer available axis, accounting for the dock and
@@ -513,12 +457,6 @@ canvas {
 
 @media (hover: hover) {
   #settings-toggle:hover, #plot-toggle:hover { border-color: var(--blue); }
-}
-
-/* The gear sits beside the map button and leaves the map unobstructed. */
-#settings-toggle {
-  margin-inline: clamp(5px,1.4vw,10px) 0;
-  touch-action: manipulation;
 }
 
 #settings-toggle svg {
@@ -700,6 +638,5 @@ canvas {
 }
 
 @media (max-width: 359px) {
-  #settings-toggle { margin: 0; }
   .control-grid, .switches { column-gap: 10px; }
 }
